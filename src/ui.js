@@ -114,7 +114,7 @@ export class UI {
       fx.nextElementSibling.textContent = fx.value
       f.reduced = reduce.checked
       s.set(music.value / 100, fx.value / 100, s.enabled)
-      setIcon('#mute', s.enabled ? 'sound' : 'mute', s.enabled ? '静音' : '打开声音', 'M')
+      this.syncAudio()
       store('settings', {
         music: +music.value,
         effects: +fx.value,
@@ -129,10 +129,29 @@ export class UI {
         this.saveSettings()
       }
   }
+  syncAudio() {
+    const s = this.sound
+    const status = !s.enabled ? 'muted' : s.ctx?.state === 'running' ? 'playing' : 'waiting'
+    if (this.audioStatus === status) return
+    this.audioStatus = status
+    const on = status === 'playing'
+    setIcon('#mute', on ? 'sound' : 'mute', on ? '静音' : '打开声音', 'M')
+    get('#sound-note').textContent = on
+      ? '建议佩戴耳机'
+      : status === 'muted'
+        ? '已静音 · 点喇叭开声'
+        : '轻点画面，开启声音'
+  }
   toggleMute() {
-    this.sound.enabled = !this.sound.enabled
+    const s = this.sound
+    // A blocked context is already silent. The first tap should resume it,
+    // not save a muted preference by mistake.
+    s.enabled = !s.enabled || (!this.menuOpen && s.ctx?.state !== 'running')
     this.saveSettings()
-    if (this.sound.enabled && !this.menuOpen) this.sound.start()
+    if (s.enabled && !this.menuOpen) {
+      s.pause(false)
+      s.start()
+    }
   }
   toggleHUD() {
     if (touch()) return
@@ -254,6 +273,7 @@ export class UI {
     if (this.distance.textContent !== str) this.distance.textContent = str
   }
   update(player, camera, goal) {
+    this.syncAudio()
     if (this.menuOpen) {
       if (performance.now() > this.confirmUntil && this.confirmUntil) {
         this.confirmUntil = 0

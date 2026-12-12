@@ -8,7 +8,9 @@
 
 ## 在手机或电脑上玩
 
-用支持 WebGL 2 的浏览器打开游戏，点「开始旅程」开启声音。手机可以直接扫下图的二维码，推荐横屏、戴耳机游玩。网络较慢时，可以先出发，配乐加载后会自动加入。
+用支持 WebGL 2 的浏览器打开游戏。手机可以直接扫下图的二维码，推荐横屏、戴耳机游玩。
+
+配乐和音效默认开启。如果浏览器限制自动播放，轻点画面或直接点「开始旅程」就会响。网络较慢时，浏览器会先演奏同一首曲子，完整音轨就绪后逐层淡入。游戏会记住你手动选择的静音和音量，点击右上角喇叭或按 M 可以切换静音。
 
 <a href="https://aaaa-zhen.github.io/whalesong/"><img width="164" src="docs/play.png" alt="扫码打开沙海鲸歌"></a>
 
@@ -57,7 +59,7 @@ GitHub Pages 从 `main` 分支的 `/docs` 目录发布。更新游戏时，运�
 | 命令 | 验证内容 |
 | --- | --- |
 | `npm test` | 键鼠、模拟多点触控、音频解码、静音、设置、全收集、自由飞行、存档和重开 |
-| `npm run test:site` | 使用 Chrome 和 WebKit 检查网页构建结果、延迟音轨同步、手机横竖屏和小屏菜单 |
+| `npm run test:site` | 使用 Chrome 和 WebKit 检查网页构建结果、慢网下的首响、延迟音轨同步、手机横竖屏和小屏菜单 |
 | `npm run test:mobile` | 使用 Chrome 模拟手机摇杆和触屏鸣唱，完整走通三座风塔 |
 | `npm run test:play` | Chrome 断网加载打包文件，使用键盘完整通关、自由探索、重开和读档 |
 | `npm run test:webkit` | 使用 Playwright WebKit 运行相同的离线测试 |
@@ -67,7 +69,7 @@ GitHub Pages 从 `main` 分支的 `/docs` 目录发布。更新游戏时，运�
 - `src/main.js` 负责旅程进度、存档、时间和镜头切换。
 - `src/traveler.js`、`src/motion.js` 和 `src/whales.js` 负责小狐、羽翼、飘带、运动和鲸群。
 - `src/dunes.js`、`src/sky.js`、`src/light.js`、`src/lens.js` 等负责地貌、天空与光影。
-- `src/audio.js` 使用 Web Audio 混合三个同步音乐声部、终章及实时合成音效。
+- `src/audio.js` 使用 Web Audio 混合三个同步音乐声部、终章及实时合成音效。音轨加载期间，`src/prelude.js` 用同一节拍演奏弦乐和竖琴。
 - `tools/build.mjs` 将 Three.js、游戏代码和样式打包到 HTML。网站按需读取 `docs/media` 中的音轨，离线版将音轨内嵌。Three.js 的 MIT 许可证保留在 HTML 文件头。
 
 ### 可选的音频与演示导出

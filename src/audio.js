@@ -1,15 +1,39 @@
 import { clamp, smooth, sin, rng } from './math.js'
+import { prelude } from './prelude.js'
 const pitch = (m) => 440 * 2 ** ((m - 69) / 12)
 const quiet = 0.0001
 const random = rng(275)
 const instruments = ['horizon', 'tide', 'flight', 'sunrise']
+// On Safari, declare intentional music playback when the player requests audio,
+// and give up the playback session when they pause or mute.
+function playback(on) {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = on ? 'playback' : 'auto'
+  } catch {}
+}
 async function download(url) {
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 24000)
+  // A slow link can take minutes to deliver a layer. Only time out if
+  // the transport actually stalls, never while it is still making progress.
+  let timeout
+  function progress() {
+    clearTimeout(timeout)
+    timeout = setTimeout(() => controller.abort(), 45000)
+  }
+  progress()
   try {
     const response = await fetch(url, { signal: controller.signal })
     if (!response.ok) throw new Error('HTTP ' + response.status)
-    return await response.arrayBuffer()
+    if (!response.body?.getReader) return response.arrayBuffer()
+    const reader = response.body.getReader(),
+      chunks = []
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      progress()
+      chunks.push(value)
+    }
+    return new Blob(chunks).arrayBuffer()
   } finally {
     clearTimeout(timeout)
   }
@@ -42,33 +66,26 @@ export class Sound {
     this.suspended = false
     const score = document.getElementById('score')
     this.files = score.hasAttribute('data-files') ? JSON.parse(score.textContent) : null
-    this.pending = new Map()
     if (this.files) {
       addEventListener('online', () => {
         if (this.enabled && this.ctx) this.loading = this.load()
       })
     }
   }
-  // Fetch compressed bytes while the title is visible. Decoding and playback
-  // only begin in response to the player's gesture.
-  prepare() {
-    if (!this.files || !this.enabled || this.ctx || navigator.connection?.saveData) return
-    for (const key of instruments) {
-      if (this.files[key])
-        this.pending.set(
-          key,
-          download(this.files[key]).catch(() => null),
-        )
-    }
+  unlock() {
+    if (!this.ctx || this.ctx.state === 'running' || !this.enabled || this.suspended) return
+    playback(true)
+    this.ctx.resume().catch(() => {})
   }
   start() {
     if (!this.enabled) return
     if (this.ctx) {
-      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {})
+      this.unlock()
       return
     }
     const Audio = window.AudioContext || window.webkitAudioContext
     if (!Audio) return
+    playback(true)
     let c
     try {
       c = new Audio({ latencyHint: 'interactive', sampleRate: 32000 })
@@ -76,6 +93,7 @@ export class Sound {
       try {
         c = new Audio()
       } catch {
+        playback(false)
         return
       }
     }
@@ -93,6 +111,10 @@ export class Sound {
     this.fx.connect(master)
     this.score = volume(c, this.music)
     this.score.connect(master)
+    if (this.files) {
+      this.startedAt = c.currentTime + 0.084
+      this.prelude = prelude(c, this.score, this.startedAt)
+    }
     // Short reflections, with a longer, stereo diffuse tail.
     const hall = (this.hall = c.createConvolver())
     const total = Math.floor(c.sampleRate * 3.7)
@@ -147,8 +169,7 @@ export class Sound {
         try {
           let bytes
           if (this.files) {
-            bytes = await this.pending.get(k)
-            if (!bytes) bytes = await download(data[k])
+            bytes = await download(data[k])
           } else {
             const bin = atob(data[k]),
               u8 = new Uint8Array(bin.length)
@@ -175,7 +196,6 @@ export class Sound {
         } catch (err) {
           console.warn('无法载入配乐声部', k, err)
         } finally {
-          this.pending.delete(k)
           this.decoding.delete(k)
         }
       }),
@@ -214,6 +234,7 @@ export class Sound {
     this.effects = effects
     this.enabled = enabled
     if (!this.ctx) return
+    if (!enabled) playback(false)
     const t = this.ctx.currentTime
     change(this.fx, effects, t)
     change(this.score, music, t)
@@ -222,6 +243,7 @@ export class Sound {
   pause(on) {
     this.suspended = on
     if (!this.ctx) return
+    playback(!on && this.enabled)
     if (on) this.ctx.suspend().catch(() => {})
     else if (this.enabled) this.ctx.resume().catch(() => {})
   }
@@ -382,7 +404,7 @@ export class Sound {
   }
   update(dt, t, hero, day, near, windPan, playing) {
     const c = this.ctx
-    if (!c || this.suspended || !this.enabled) return
+    if (!c || this.suspended || !this.enabled || c.state !== 'running') return
     const now = c.currentTime
     if (hero.glide > 0.32 && !this.open) this.effect('glide', hero)
     this.open = hero.glide > 0.32
@@ -422,15 +444,11 @@ export class Sound {
       0.74 - 0.092 * soar,
       0.87 - 0.18 * soar - 0.1 * swell,
       0.014 + 0.34 * swell + soar * 0.61 + run * 0.153,
-    ]
+    ].map((v) => v * finalMix * (playing ? 1 : 0.68) * (1 - 0.34 * clamp(this.drift)))
+    this.prelude?.(now, this.tracks, mixdown)
     for (let i = 0; i < this.tracks.length; i++) {
       if (!this.tracks[i]) continue
-      change(
-        this.tracks[i].gain,
-        mixdown[i] * finalMix * (playing ? 1 : 0.68) * (1 - 0.34 * clamp(this.drift)),
-        now,
-        i === 2 ? 0.64 : 0.84,
-      )
+      change(this.tracks[i].gain, mixdown[i], now, i === 2 ? 0.64 : 0.84)
     }
   }
 }

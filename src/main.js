@@ -165,7 +165,9 @@ function createGame() {
     ui.scene(free ? 'free' : 'play')
     if (free) ui.exploreHint()
     else ui.showArea()
+    sound.pause(false)
     sound.start()
+    if (!sound.enabled) ui.flash('已静音　·　点右上角喇叭开声', 3.5)
     sound.effect('start', player)
     sound.whaleTime = 5.6
     if (s && !free) follow.lookAt(pos, towers[state.stage])
@@ -289,7 +291,7 @@ function createGame() {
     ui.dialog(open)
     sound.pause(open)
     if (open) checkpoint()
-    else if (isPlaying() && sound.enabled) sound.start()
+    else if (sound.enabled) sound.start()
     last = performance.now()
   }
   function action(name, code) {
@@ -545,7 +547,10 @@ function createGame() {
       sound.pause(true)
     } else {
       last = performance.now()
-      if (!ui.menuOpen && !contextLost) sound.pause(false)
+      if (!ui.menuOpen && !contextLost) {
+        sound.pause(false)
+        sound.start()
+      }
     }
   })
   resize()
@@ -578,12 +583,15 @@ function createGame() {
       },
     }
   tick(last)
-  requestAnimationFrame(() => sound.prepare())
-  // Touch starts may precede the browser's first audio activation.
-  canvas.addEventListener('pointerup', () => {
-    if (sound.enabled && !ui.menuOpen && !contextLost && isPlaying() && sound.ctx?.state === 'suspended')
-      sound.start()
-  })
+  if (!document.hidden) sound.start()
+  // On touch devices the first pointerdown may precede user activation.
+  // Retry on the gesture that Safari accepts or after an interruption.
+  const unlock = (event) => {
+    if (event.target?.closest?.('#mute')) return
+    if (!ui.menuOpen && !contextLost && !document.hidden) sound.unlock()
+  }
+  for (const event of ['pointerup', 'touchend', 'click', 'keydown'])
+    addEventListener(event, unlock, { passive: true })
   requestAnimationFrame(() => {
     if (!contextLost) loading.classList.add('ready')
   })
