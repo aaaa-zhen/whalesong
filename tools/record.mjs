@@ -5,16 +5,19 @@ import { writeFile, appendFile, mkdir } from 'node:fs/promises'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { bundle } from './build.mjs'
+import { tideReel } from './reel.mjs'
 
-const fps = Number(process.env.FPS || 60),
+const reel = process.argv.includes('--tides')
+const fps = Number(process.env.FPS || (reel ? 30 : 60)),
   w = Number(process.env.WIDTH || 1920),
   h = (w * 9) / 16
 const intro = 3.6,
   probe = !!process.env.PROBE
 await mkdir('qa', { recursive: true })
 await mkdir('extras', { recursive: true })
-const out = 'qa/capture.mp4',
-  audio = 'qa/capture.f32'
+const name = reel ? 'tides' : 'capture'
+const out = 'qa/' + name + '.mp4',
+  audio = 'qa/' + name + '.f32'
 const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' })
 let ff
 try {
@@ -45,74 +48,77 @@ try {
       }
     }
   })
-  await page.setContent(await bundle(true))
+  await page.setContent(await bundle(true, reel))
   await page.addStyleTag({
     content:
       '#loading, .note, .invitation, #tools, #hud, #ending, #cinema {display:none!important} #landing{transition:none!important}',
   })
-  await page.evaluate(
-    async ({ fps, intro }) => {
-      const g = window.game
-      g.sound.start()
-      await g.sound.loading
-      g.sound.whaleTime = 17.75
-      if (g.sound.tracks.length !== 3) throw new Error('Missing stems')
-      let endTime
-      const fade = document.createElement('canvas')
-      const ctx = fade.getContext('2d', { alpha: false })
-      window.frameAt = (f, draw) => {
-        const t = f / fps,
-          dt = 1 / fps
-        window.now = t
-        if (f === Math.round(intro * fps)) g.action('enter')
-        if (t < intro) {
-          document.querySelector('#landing').style.opacity = String(Math.min(1, (intro - t) / 0.82))
-        }
-        if (f === Math.round((intro + 1.34) * fps)) g.action('sing')
-        const stage = g.state.stage
-        if (t >= intro + 2.21 && stage < 3) {
-          const end = [3, 7, 12][stage]
-          let idx = [0, 3, 7][stage]
-          while (idx < end && g.state.collection.has(idx)) idx++
-          const dest = idx === end ? g.towers[stage] : g.route.list[idx].pt
-          const dx = dest.x - g.pos.x,
-            dz = dest.z - g.pos.z,
-            d = Math.hypot(dx, dz)
-          const angle = Math.atan2(-dx, -dz) - g.follow.yaw
-          const speed = d < 2.75 ? 0.55 : 1
-          g.input.joyX = -speed * Math.sin(angle)
-          g.input.joyY = speed * Math.cos(angle)
-          if (idx === end && d < 10.43) g.action('sing')
-        }
-        g.update(dt)
-        if (draw) g.draw()
-        let canvas = g.renderer.domElement
-        if (draw && g.state.mode === 'after') {
-          if (endTime === undefined) {
-            endTime = t
-            fade.width = canvas.width
-            fade.height = canvas.height
+  const seconds = 29
+  if (reel) await page.evaluate(tideReel, { fps, seconds })
+  else
+    await page.evaluate(
+      async ({ fps, intro }) => {
+        const g = window.game
+        g.sound.start()
+        await g.sound.loading
+        g.sound.whaleTime = 17.75
+        if (g.sound.tracks.length !== 3) throw new Error('Missing stems')
+        let endTime
+        const fade = document.createElement('canvas')
+        const ctx = fade.getContext('2d', { alpha: false })
+        window.frameAt = (f, draw) => {
+          const t = f / fps,
+            dt = 1 / fps
+          window.now = t
+          if (f === Math.round(intro * fps)) g.action('enter')
+          if (t < intro) {
+            document.querySelector('#landing').style.opacity = String(Math.min(1, (intro - t) / 0.82))
           }
-          ctx.drawImage(canvas, 0, 0)
-          const u = Math.min(1, (t - endTime) / 2.6)
-          ctx.fillStyle = 'rgba(0,0,0,' + u * u * (3 - 2 * u) + ')'
-          ctx.fillRect(0, 0, fade.width, fade.height)
-          canvas = fade
+          if (f === Math.round((intro + 1.34) * fps)) g.action('sing')
+          const stage = g.state.stage
+          if (t >= intro + 2.21 && stage < 3) {
+            const end = [3, 7, 12][stage]
+            let idx = [0, 3, 7][stage]
+            while (idx < end && g.state.collection.has(idx)) idx++
+            const dest = idx === end ? g.towers[stage] : g.route.list[idx].pt
+            const dx = dest.x - g.pos.x,
+              dz = dest.z - g.pos.z,
+              d = Math.hypot(dx, dz)
+            const angle = Math.atan2(-dx, -dz) - g.follow.yaw
+            const speed = d < 2.75 ? 0.55 : 1
+            g.input.joyX = -speed * Math.sin(angle)
+            g.input.joyY = speed * Math.cos(angle)
+            if (idx === end && d < 10.43) g.action('sing')
+          }
+          g.update(dt)
+          if (draw) g.draw()
+          let canvas = g.renderer.domElement
+          if (draw && g.state.mode === 'after') {
+            if (endTime === undefined) {
+              endTime = t
+              fade.width = canvas.width
+              fade.height = canvas.height
+            }
+            ctx.drawImage(canvas, 0, 0)
+            const u = Math.min(1, (t - endTime) / 2.6)
+            ctx.fillStyle = 'rgba(0,0,0,' + u * u * (3 - 2 * u) + ')'
+            ctx.fillRect(0, 0, fade.width, fade.height)
+            canvas = fade
+          }
+          return {
+            stats: [
+              g.state.mode,
+              g.state.stage,
+              g.state.collection.size,
+              g.pos.x.toFixed(1),
+              g.pos.z.toFixed(1),
+            ],
+            frame: draw && t >= intro ? canvas.toDataURL('image/jpeg', 0.96).split(',')[1] : null,
+          }
         }
-        return {
-          stats: [
-            g.state.mode,
-            g.state.stage,
-            g.state.collection.size,
-            g.pos.x.toFixed(1),
-            g.pos.z.toFixed(1),
-          ],
-          frame: draw && t >= intro ? canvas.toDataURL('image/jpeg', 0.96).split(',')[1] : null,
-        }
-      }
-    },
-    { fps, intro },
-  )
+      },
+      { fps, intro },
+    )
   if (!probe) {
     ff = spawn(
       'ffmpeg',
@@ -155,7 +161,7 @@ try {
     )
   }
   let f = 0,
-    stop = 92 * fps
+    stop = (reel ? seconds : 92) * fps
   while (f < stop) {
     const snapshot = probe && f % Math.round(fps * 2.5) === 0
     const { stats, frame } = await page.evaluate(
@@ -165,6 +171,9 @@ try {
     if (f % (fps * 5) === 0) console.log(f / fps, ...stats)
     if (stats[0] === 'after' && stop === 92 * fps) stop = f + Math.round(2.77 * fps)
     if (snapshot) await page.screenshot({ path: 'qa/demo-' + f + '.jpg', type: 'jpeg', quality: 91 })
+    if (reel && frame && [8, 11.6, 23.4].some((s) => f === Math.round(s * fps))) {
+      await writeFile('qa/tides-' + stats[0] + '.jpg', Buffer.from(frame, 'base64'))
+    }
     if (!probe) {
       const bin = frame
         ? Buffer.from(frame, 'base64')
@@ -230,8 +239,8 @@ try {
       '-movflags',
       '+faststart',
       '-metadata',
-      'title=沙海鲸歌 · 实机演示',
-      'extras/沙海鲸歌 - 实机演示.mp4',
+      reel ? 'title=沙海鲸歌 · 潮汐彼岸' : 'title=沙海鲸歌 · 实机演示',
+      reel ? 'extras/沙海鲸歌 - 潮汐彼岸.mp4' : 'extras/沙海鲸歌 - 实机演示.mp4',
     ])
   } else {
     execFileSync('ffmpeg', ['-loglevel', 'error', '-y', ...audioIn, ...audioFX, 'qa/capture.wav'])

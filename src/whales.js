@@ -244,10 +244,20 @@ export function whales(scene, u) {
     const widthScale = 1 - narrow * 0.534
     w.scale.setScalar(5.13 * widthScale)
     calf.root.scale.setScalar(2.85 * widthScale)
-    const xx = -59 + 43.8 * narrow + sin(t * 0.18) * 3.8 + 131 * sin(dir) * smooth(0, 7, k)
-    const yy =
-      48 - 4.45 * narrow - 4.1 * narrow * (1 - narrow) + sin(a) * 2.8 + travel * (18 + 16 * sin(k * 0.12))
-    const zz = -143 - 18 * travel + travel * bend + 24 * sin(dir) * travel
+    const sea = u.uSea.value
+    const xx = sea
+      ? p.x + (-60 + 86 * sin(dir - 0.19)) * widthScale
+      : -59 + 43.8 * narrow + sin(t * 0.18) * 3.8 + 131 * sin(dir) * smooth(0, 7, k)
+    const yy = sea
+      ? (sea === 2 ? 53 : 37) + 7 * sin(k * 0.117) + p.y * 0.41
+      : 48 -
+        4.45 * narrow -
+        4.1 * narrow * (1 - narrow) +
+        sin(a) * 2.8 +
+        travel * (18 + 16 * sin(k * 0.12))
+    const zz = sea
+      ? p.z - 154 + 14 * sin(dir)
+      : -143 - 18 * travel + travel * bend + 24 * sin(dir) * travel
     w.position.set(xx, yy, zz)
     w.rotation.order = 'YXZ'
     w.rotation.set(

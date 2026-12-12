@@ -1,5 +1,6 @@
 import { vec, clamp, dist } from './math.js'
 import { towers } from './dunes.js'
+import { available, chapters, countFor, firstUnfinished } from './tide-map.js'
 
 export const get = (selector) => document.querySelector(selector)
 const doc = document.documentElement,
@@ -60,6 +61,7 @@ export class UI {
     this.clean = false
     this.menu = get('#menu')
     this.menuOpen = false
+    this.mapOpen = false
     this.caption = get('.caption')
     this.settings()
     const buttons = {
@@ -74,6 +76,9 @@ export class UI {
       roam: 'roam',
       skip: 'skip',
       restart: 'restart',
+      next: 'next',
+      'open-map': 'map',
+      'close-map': 'map',
     }
     for (const [id, action] of Object.entries(buttons)) {
       const button = get('#' + id)
@@ -81,12 +86,16 @@ export class UI {
         button.blur()
         if (action === 'restart' && performance.now() > this.confirmUntil) {
           this.confirmUntil = performance.now() + 3400
-          button.textContent = '再次点击，确认从头开始'
+          button.textContent = this.state.tide ? '再次点击，确认重玩' : '再次点击，确认从头开始'
           return
         }
         act(action)
       })
     }
+    get('#tide-entry').addEventListener('click', () => {
+      if (state.book.last >= 0 || state.tidalLink) act('map')
+      else act('voyage', firstUnfinished(state.book))
+    })
     if (!doc.requestFullscreen && !doc.webkitRequestFullscreen) get('#fullscreen').hidden = true
     function sync() {
       const full = document.fullscreenElement || document.webkitFullscreenElement
@@ -160,6 +169,8 @@ export class UI {
   }
   scene(mode) {
     body.dataset.scene = this.state.mode = mode
+    const { tide, book, tidalLink } = this.state
+    body.dataset.land = tide ? tide.info.roman : 'desert'
     this.clean = false
     body.classList.remove('clean')
     for (const [id, shown] of Object.entries({
@@ -170,26 +181,124 @@ export class UI {
     })) {
       get('#' + id).inert = !shown
     }
-    if (mode === 'title')
-      get('#start-label').textContent =
-        this.state.saved?.stage === 3 ? '继续探索' : this.state.saved ? '继续旅程' : '开始旅程'
-    if (mode === 'after')
-      get('#roam').textContent =
-        this.state.collection.size === 12 ? '留在沙海，和小鲸一起飞' : '留在沙海，寻找星羽'
+    if (mode === 'title') {
+      const ocean = book.last >= 0 || tidalLink
+      get('#start-label').textContent = ocean
+        ? book.last >= 0
+          ? '继续新篇'
+          : '开始新篇'
+        : this.state.saved?.stage === 3
+          ? '继续探索'
+          : this.state.saved
+            ? '继续旅程'
+            : '开始旅程'
+      get('#tide-entry span').textContent = ocean
+        ? '旅程地图'
+        : book.cleared.some(Boolean) || book.slots[0]
+          ? '继续潮汐篇'
+          : '新篇　·　潮汐彼岸'
+      get('#tide-entry use').setAttribute('href', ocean ? '#i-map' : '#i-lotus')
+    }
+    if (mode === 'after') {
+      get('.after h2').textContent = tide?.info.end || '鲸归天海'
+      get('#next span').textContent = !tide
+        ? '前往潮汐篇'
+        : tide.level === 2
+          ? '与群鲸同飞'
+          : '前往' + chapters[tide.level + 1].name
+      get('#again').textContent = tide ? '旅程地图' : '再次启程'
+      get('#roam').hidden = tide?.level === 2
+      get('#roam').textContent = tide
+        ? '留在这里自由飞行'
+        : this.state.collection.size === 12
+          ? '留在沙海，和小鲸一起飞'
+          : '留在沙海，寻找星羽'
+    }
+    get('.center').setAttribute('aria-label', tide ? '朝向目标' : '朝向风塔')
     this.hint.classList.remove('show')
+    this.hint.textContent = ''
     this.chapter.classList.remove('show')
     this.tracker.style.opacity = 0
     this.teach.classList.remove('show')
     this.progress()
   }
   progress() {
-    const { stage, collection } = this.state
-    this.total.textContent = String(collection.size)
+    const { stage, collection, tide } = this.state
+    this.total.textContent = String(
+      tide ? Math.min(tide.marks.size, tide.anchors.length) : collection.size,
+    )
+    get('#quota').textContent = String(tide ? tide.anchors.length : 12)
+    get('.counter use').setAttribute('href', '#i-' + (tide?.info.icon || 'feather'))
+    const amt = tide ? tide.level + Number(tide.complete) : stage
     for (const [i, d] of this.highlights.entries()) {
-      d.classList.toggle('done', i < stage)
-      d.classList.toggle('next', i === stage)
+      d.classList.toggle('done', i < amt)
+      d.classList.toggle('next', i === amt)
     }
-    get('.progress').setAttribute('aria-label', '已唤醒 ' + stage + ' 座风塔，共 3 座')
+    get('.progress').setAttribute(
+      'aria-label',
+      tide ? '潮汐篇　' + tide.info.name : '已唤醒 ' + stage + ' 座风塔，共 3 座',
+    )
+  }
+  map(show) {
+    const atlas = get('#atlas')
+    atlas.inert = !show
+    atlas.classList.toggle('open', show)
+    this.mapOpen = show
+    body.classList.toggle('mapping', show)
+    const { mode, book, saved } = this.state
+    for (const [id, active] of Object.entries({
+      landing: mode === 'title',
+      hud: mode === 'play' || mode === 'free',
+      ending: mode === 'after',
+      tools: mode !== 'ride',
+    }))
+      get('#' + id).inert = show || this.menuOpen || !active
+    this.menu.inert = show || !this.menuOpen
+    if (!show) {
+      if (this.menuOpen) get('#open-map').focus({ preventScroll: true })
+      else document.activeElement?.blur()
+      return
+    }
+    const list = get('#map-list')
+    list.replaceChildren()
+    for (let i = -1; i < chapters.length; i++) {
+      const info = chapters[i],
+        s = book.slots[i]
+      const row = document.createElement('button')
+      const locked = i >= 0 && !available(book, i)
+      row.id = 'level-' + (i + 4)
+      row.disabled = locked
+      const desc =
+        i < 0
+          ? saved
+            ? '风塔 ' + saved.stage + '/3　星羽 ' + saved.collection.length + '/12'
+            : '唤醒三座风塔'
+          : locked
+            ? '完成' + chapters[i - 1].name + '后开启'
+            : s?.marks.length === countFor(i)
+              ? '自由飞行'
+              : s
+                ? info.noun +
+                  ' ' +
+                  Math.min(s.marks.length, info.points.length) +
+                  ' / ' +
+                  info.points.length
+                : ['水上鸣唱', '乘风穿环', '追逐星鳐'][i]
+      row.innerHTML =
+        '<svg><use href="#i-' +
+        (info?.icon || 'feather') +
+        '"/></svg><b>' +
+        (info?.roman || 'I – III') +
+        '</b><strong>' +
+        (info?.name || '沙海篇') +
+        '</strong><span></span><svg><use href="#i-' +
+        (locked ? 'lock' : 'star') +
+        '"/></svg>'
+      row.querySelector('span').textContent = desc
+      row.onclick = () => this.act(i < 0 ? 'desert' : 'voyage', i)
+      list.appendChild(row)
+    }
+    get('#close-map').focus({ preventScroll: true })
   }
   dialog(show) {
     const home = this.state.mode === 'title'
@@ -201,10 +310,20 @@ export class UI {
           ? '鸣唱寻找剩余的星羽，集齐十二枚，和小鲸一起飞。'
           : (touch() ? '长按羽翼' : '长按空格') + '就能和小鲸一起飞，松开缓缓降落。鸣唱时，小鲸会回应你。'
         : '循星羽穿过沙丘，在光环下鸣唱，唤醒三座风塔。'
+      const chapter =
+        this.state.tide?.info ||
+        (home && (this.state.tidalLink || this.state.book.last >= 0)
+          ? chapters[Math.max(0, this.state.book.last)]
+          : null)
+      if (chapter)
+        get('.goal').textContent =
+          !home && free
+            ? (touch() ? '长按羽翼' : '长按空格') + '，和小鲸一起飞。选关可前往其他海域。'
+            : chapter.goal
       get('#menu-title').textContent = home ? '操作说明' : '旅途小憩'
       get('#resume span').textContent = home ? '返回标题' : '继续旅程'
-      get('#restart').hidden = home && !this.state.saved
-      get('#restart').textContent = '重新开始'
+      get('#restart').hidden = home && (!this.state.saved || !!chapter)
+      get('#restart').textContent = this.state.tide ? '重玩本关' : '重新开始'
       this.confirmUntil = 0
     }
     this.menuOpen = show
@@ -220,14 +339,13 @@ export class UI {
   }
   showArea() {
     const stage = this.state.stage
+    const v = this.state.tide
     if (stage >= 3) return
-    this.area.textContent = towers[stage].name
-    get('#number').textContent = ['I', 'II', 'III'][stage]
-    get('#intent').textContent = [
-      '沿着星羽前行，在风塔下鸣唱',
-      '越过断桥，寻找第二座风塔',
-      '借上升气流，飞往最后的风塔',
-    ][stage]
+    this.area.textContent = v?.info.name || towers[stage].name
+    get('#number').textContent = v?.info.roman || ['I', 'II', 'III'][stage]
+    get('#intent').textContent =
+      v?.info.intent ||
+      ['沿着星羽前行，在风塔下鸣唱', '越过断桥，寻找第二座风塔', '借上升气流，飞往最后的风塔'][stage]
     this.chapter.classList.add('show')
     this.areaUntil = this.state.t + 3.62
     this.progress()
@@ -237,17 +355,22 @@ export class UI {
     this.messageUntil = this.state.t + time
   }
   exploreHint() {
-    const ready = this.state.collection.size === 12
+    const ready = this.state.tide || this.state.collection.size === 12
     const hold = touch() ? '长按羽翼' : '长按空格'
     const guide = touch() ? '轻点星芒' : '按 E 鸣唱'
     this.flash(ready ? hold + '，和小鲸一起飞' : guide + '，找齐星羽和小鲸一起飞', 5.6)
   }
   point(player, camera, target, meters, alwaysShow) {
-    const p = vec(target.x, target.y + 10, target.z)
+    const p = vec(target.x, target.y + (this.state.tide ? 1.6 : 10), target.z)
     p.project(camera)
     const behind = p.z > 1 || p.z < -1
     const out = behind || Math.abs(p.x) > 0.88 || p.y > 0.71 || p.y < -0.76
-    if ((!out && !alwaysShow) || meters < 14 || this.state.age < 2.8 || this.state.t < this.areaUntil) {
+    if (
+      (!out && !alwaysShow) ||
+      meters < (this.state.tide ? 7 : 14) ||
+      this.state.age < 2.8 ||
+      this.state.t < this.areaUntil
+    ) {
       this.tracker.style.opacity = 0
       return
     }
@@ -274,24 +397,38 @@ export class UI {
   }
   update(player, camera, goal) {
     this.syncAudio()
+    if (this.mapOpen) return
     if (this.menuOpen) {
       if (performance.now() > this.confirmUntil && this.confirmUntil) {
         this.confirmUntil = 0
-        get('#restart').textContent = '重新开始'
+        get('#restart').textContent = this.state.tide ? '重玩本关' : '重新开始'
       }
       return
     }
-    const { mode, stage, t, age, intro, clock } = this.state
+    const { mode, stage, t, age, intro, clock, tide } = this.state
     if (mode === 'ride') {
       const s = this.state.finale
-      this.caption.classList.toggle('show', (s > 2 && s < 6.4) || (s > 8.25 && s < 13.2))
-      this.caption.textContent = s < 7 ? '风替沙海记住了你的歌。' : '天亮时，鲸群又有了归途。'
+      const lines = tide?.info.caption || ['风替沙海记住了你的歌。', '天亮时，鲸群又有了归途。']
+      this.caption.classList.toggle('show', (s > 1.25 && s < 5.7) || (s > 8.25 && s < 13.2))
+      this.caption.textContent = lines[s < 7 ? 0 : 1] || ''
       return
     }
     if (mode !== 'play' && mode !== 'free') return
     let hint = t < this.messageUntil ? this.message : ''
-    const target = towers[stage]
-    if (target) {
+    const target = tide ? tide.target : towers[stage]
+    if (tide && target) {
+      const d = dist(player.pos, target)
+      const sing = touch() ? '轻点星芒' : '按 E 鸣唱'
+      const hold = touch() ? '长按羽翼' : '长按空格'
+      this.point(player, camera, target, d, t - player.lastSong < 3.9 || d > 47)
+      if (tide.altar && d <= 14) hint = sing + '，点亮星盘'
+      else if (tide.level === 0 && d <= 12.5) hint = sing + '，唤醒潮莲'
+      else if (tide.level === 1 && !player.sailing && age > 1.35) hint = hold + '，乘风穿过金环'
+      else if (!hint && tide.altar) hint = '回到星盘中央，献上最后一曲'
+      else if (!hint && tide.level === 2 && d < 32) hint = sing + '，召来星鳐'
+      else if (!hint && age > 8 && t - player.lastSong > 10 && (age - 8) % 20 < 4.2)
+        hint = sing + '，寻找' + tide.noun
+    } else if (target) {
       const d = dist(player.pos, target)
       this.point(
         player,
@@ -307,13 +444,15 @@ export class UI {
       this.point(player, camera, { x: goal.x, y: goal.y - 7, z: goal.z }, dist(player.pos, goal), true)
     } else this.tracker.style.opacity = 0
     const p = player.pos
-    if (Math.abs(p.x) > 286 || p.z > 96 || p.z < -738) hint = '风沙渐紧，回到沙海深处吧'
+    if (Math.abs(p.x) > 286 || p.z > 96 || p.z < -738)
+      hint = tide ? '已到海域边缘，鸣唱指路' : '风沙渐紧，回到沙海深处吧'
     if (t >= this.areaUntil) this.chapter.classList.remove('show')
     if (this.hint.textContent !== hint) this.hint.textContent = hint
     this.hint.classList.toggle('show', !!hint)
     this.teach.classList.toggle(
       'show',
-      mode === 'play' &&
+      !tide &&
+        mode === 'play' &&
         !hint &&
         intro < 0.6 &&
         stage === 0 &&

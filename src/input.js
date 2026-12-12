@@ -11,6 +11,7 @@ export class Input {
     this.stick = null
     this.action = action
     this.orbit = orbit
+    this.orbit = orbit
     const keymap = {
       Space: 'jump',
       KeyE: 'sing',

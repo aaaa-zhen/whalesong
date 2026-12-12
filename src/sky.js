@@ -96,6 +96,32 @@ export function sky(scene, u) {
       float rim=smoothstep(.47,.54,density)*(1.-smoothstep(.52,.61,density));
       sky=mix(sky,cloud,alpha*(.67+.13*w)*smoothstep(.0,.065,y));
       sky+=sunlight*(rim*.13+glow*.06);
+      if(uSea>2.5){
+        // Wind folds the sheets of aurora into long, filamented bands.
+        float plane=d.x+.47*d.z;
+        float h=.195+.064*sin(plane*7.+uTime*.11)+.102*sin(plane*2.7-uTime*.074);
+        float ripple=.5+.5*sin(plane*18.+d.z*8.+uTime*.29);
+        float rays=.51+.49*fbm(vec2(plane*105.+y*9.+.76*sin(plane*12.+uTime*.41),uTime*.16));
+        float offset=y-h-ripple*.042;
+        float veil=smoothstep(-.038,.018,offset)*exp(-max(0.,offset)*6.6);
+        vec3 emission=mix(vec3(.04,.96,.81),vec3(.41,.13,.88),sat(.11+offset*4.));
+        sky+=emission*veil*rays*(.35+.56*ripple)*(.81+.4*smoothstep(1.,8.,uFinal));
+        float galaxy=pow(sat(1.-abs(dot(d,normalize(vec3(-.48,.85,.24))))),12.);
+        sky+=vec3(.29,.23,.47)*galaxy*fbm(polar*15.)*smoothstep(.02,.23,y);
+        sky+=vec3(.57,.79,1.)*skyStars(sp*1.72,.096)*smoothstep(.04,.21,y)*(1.+galaxy*4.);
+        // A silver band circling the distant moon.
+        vec2 moon=d.xy-uSun.xy;
+        moon=mat2(.95,-.312,.312,.95)*moon;
+        float band=length(moon*vec2(1.,4.9));
+        float rings=smoothstep(.064,.069,band)*(1.-smoothstep(.115,.12,band));
+        rings*=step(0.,-d.z)*max(1.-edge,step(moon.y,0.));
+        sky+=vec3(.58,.67,1.)*rings*(.26+.19*sin(369.*band));
+      }
+      if(uSea>1.5&&uSea<2.5){
+        float billows=fbm(vec2(angle*6.+uTime*.014,polar.y*10.));
+        float puff=1.-smoothstep(.035,.124,y-(billows-.43)*.39);
+        sky=mix(sky,mix(cCloudShade,cCloud,smoothstep(-.054,.045,y+.051*billows)),.88*puff);
+      }
       sky=mix(sky,mix(cHorizon,cLow,.3),1.-smoothstep(-.055,.008,d.y));
       gl_FragColor=vec4(sky,1.);
     }`,

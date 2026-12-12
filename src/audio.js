@@ -1,5 +1,6 @@
 import { clamp, smooth, sin, rng } from './math.js'
 import { prelude } from './prelude.js'
+import { seaMusic } from './sea-music.js'
 const pitch = (m) => 440 * 2 ** ((m - 69) / 12)
 const quiet = 0.0001
 const random = rng(275)
@@ -12,30 +13,20 @@ function playback(on) {
   } catch {}
 }
 async function download(url) {
-  const controller = new AbortController()
-  // A slow link can take minutes to deliver a layer. Only time out if
-  // the transport actually stalls, never while it is still making progress.
-  let timeout
-  function progress() {
-    clearTimeout(timeout)
-    timeout = setTimeout(() => controller.abort(), 45000)
-  }
-  progress()
-  try {
-    const response = await fetch(url, { signal: controller.signal })
-    if (!response.ok) throw new Error('HTTP ' + response.status)
-    if (!response.body?.getReader) return response.arrayBuffer()
-    const reader = response.body.getReader(),
-      chunks = []
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      progress()
-      chunks.push(value)
+  // Some mobile proxies serialize the bodies of simultaneous audio requests.
+  // The browser owns connection timeouts. Waiting in that queue is harmless
+  // because we can perform the score locally until each layer arrives.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error('HTTP ' + response.status)
+      const bytes = await response.arrayBuffer()
+      if (!bytes.byteLength) throw new Error('Empty audio response')
+      return bytes
+    } catch (err) {
+      if (attempt >= 2 || !navigator.onLine) throw err
+      await new Promise((resolve) => setTimeout(resolve, 2400 * (attempt + 1)))
     }
-    return new Blob(chunks).arrayBuffer()
-  } finally {
-    clearTimeout(timeout)
   }
 }
 function connect(...nodes) {
@@ -52,6 +43,7 @@ function change(node, v, t, tau = 0.08) {
 }
 export class Sound {
   constructor() {
+    this.sea = -1
     this.enabled = true
     this.music = 0.76
     this.effects = 0.79
@@ -155,7 +147,34 @@ export class Sound {
       this.beds.push({ band, gain, stereo })
     }
     change(master, 0.84, c.currentTime, 0.4)
+    if (this.sea >= 0) this.region(this.sea)
     this.loading = this.load()
+  }
+  region(i) {
+    this.sea = i
+    if (!this.ctx) return
+    if (i >= 0) this.band ??= seaMusic(this.ctx, this.score, this.hall.buffer)
+    this.band?.play(i)
+  }
+  answer(i, index) {
+    if (!this.ctx || !this.enabled) return
+    const root = [
+      [62, 66, 69, 73, 74],
+      [57, 61, 64, 69, 71, 73, 76, 81],
+      [62, 69, 74, 78, 81, 86, 90],
+    ][i][index]
+    this.chime(root, 0.146, -0.17)
+    this.chime(root + 7, 0.087, 0.23, 0.159)
+    this.chime(root + 12, 0.064, -0.19, 0.31)
+    this.rush(i === 1 ? 162 : 970, i === 1 ? 2440 : 331, 1.4, 0.15, 0.26, 0, 0.3, 0.7)
+    if (i === 0) this.call(1, -0.27, 0.057, 0.43)
+  }
+  victory(i) {
+    if (!this.ctx || !this.enabled) return
+    this.band?.cadenza()
+    this.call(0, -0.23, 0.127, 0.56)
+    if (i === 2) this.call(1, 0.29, 0.12, 4.82)
+    this.whaleTime = i === 2 ? 9 : 12
   }
   async load() {
     const c = this.ctx
@@ -340,6 +359,13 @@ export class Sound {
     const pan = p.left ? -0.22 : 0.22
     switch (name) {
       case 'step':
+        if (this.sea >= 0) {
+          this.rush(this.sea === 0 ? 1330 : 899, 358, 0.31, 0.097, pan)
+          this.rush(3251, 1490, 0.253, 0.037, pan, 0.046, 0.053)
+          if (this.sea === 0) this.tone(random(461, 815), 0.137, 0.02, 0.059, pan, 0.62, 1.53, 0.012)
+          if (this.sea === 2) this.tone(random(1550, 2780), 0.26, 0.011, 0.048, pan, 0.8, 0.83)
+          break
+        }
         this.rush(random(600, 1380), 198, 0.215, 0.137, pan)
         this.rush(random(2700, 4760), 1370, 0.259, 0.031, pan, 0.018, 0.045)
         this.tone(random(104, 147), 0.12, 0.042, 0, pan, 0.02, 0.48)
@@ -444,7 +470,10 @@ export class Sound {
       0.74 - 0.092 * soar,
       0.87 - 0.18 * soar - 0.1 * swell,
       0.014 + 0.34 * swell + soar * 0.61 + run * 0.153,
-    ].map((v) => v * finalMix * (playing ? 1 : 0.68) * (1 - 0.34 * clamp(this.drift)))
+    ].map((v) =>
+      this.sea >= 0 ? 0 : v * finalMix * (playing ? 1 : 0.68) * (1 - 0.34 * clamp(this.drift)),
+    )
+    if (this.sea >= 0) this.band?.update(now, soar, run, this.drift)
     this.prelude?.(now, this.tracks, mixdown)
     for (let i = 0; i < this.tracks.length; i++) {
       if (!this.tracks[i]) continue

@@ -34,7 +34,7 @@ async function compile(dev, silent) {
     '<meta property="og:type" content="website">',
     '<meta property="og:locale" content="zh_CN">',
     '<meta property="og:title" content="沙海鲸歌 · Whalesong">',
-    '<meta property="og:description" content="循着星羽，唤醒风塔。带小狐飞越流金沙丘，和鲸群一起去看黎明。">',
+    '<meta property="og:description" content="新篇《潮汐彼岸》已开启。带小狐穿越沙海、飞越群岛，在极光下唤醒星鲸。">',
     '<meta property="og:url" content="' + home + '">',
     '<meta property="og:image" content="' + new URL('preview.jpg', home).href + '">',
     '<meta property="og:image:alt" content="长耳小狐与鲸群遥望沙海中的风塔">',

@@ -1,6 +1,6 @@
 {
   "name": "whalesong",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "description": "沙海鲸歌 · an original browser adventure",
   "type": "module",
@@ -8,12 +8,14 @@
     "dev": "node tools/serve.mjs",
     "build": "node tools/build.mjs",
     "start": "node tools/serve.mjs",
-    "test": "node tools/check.mjs",
+    "test": "node tools/check.mjs && node tools/chapters.mjs",
     "test:play": "node tools/through.mjs",
     "test:webkit": "node tools/through.mjs --webkit",
     "format": "prettier --write \"src/*.js\" src/style.css \"tools/*.mjs\" package.json",
     "test:site": "node tools/site.mjs && node tools/site.mjs --webkit",
-    "test:mobile": "node tools/site.mjs --play"
+    "test:mobile": "node tools/site.mjs --play",
+    "test:tides": "node tools/tides.mjs",
+    "test:tides:webkit": "node tools/tides.mjs --webkit"
   },
   "dependencies": {
     "three": "0.185.1"

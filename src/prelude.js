@@ -75,7 +75,7 @@ export function prelude(c, score, startedAt) {
     for (const [i, part] of parts.entries()) {
       part.gain.setTargetAtTime(tracks[i] ? 0 : gains[i], now, tracks[i] ? (i === 2 ? 0.64 : 0.84) : 0.21)
     }
-    if (now + 0.32 < startedAt + next * span) return
+    if (!gains.some(Boolean) || now + 0.32 < startedAt + next * span) return
     next = Math.max(next, Math.floor((now - startedAt) / span))
     const n = next % harmonies.length,
       at = startedAt + next * span,

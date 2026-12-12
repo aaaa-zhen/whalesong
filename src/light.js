@@ -106,7 +106,69 @@ const palettes = [
   },
 ]
 const colors = Object.keys(palettes[0])
-for (const pal of palettes) for (const k of colors) pal[k] = rgb(pal[k])
+const marine = [
+  {
+    top: 0x092f55,
+    mid: 0x317795,
+    low: 0xdf92aa,
+    horizon: 0xffcd99,
+    halo: 0xffc0b5,
+    sun: 0xfff4dc,
+    cloud: 0xffcfbb,
+    cloudShade: 0x74679b,
+    sand: 0x24868e,
+    lit: 0xffebbc,
+    half: 0x338796,
+    shade: 0x145579,
+    deep: 0x08203f,
+    edge: 0xffbfa3,
+    air: 0x78bec1,
+    haze: 0x627ba3,
+    accent: 0x69ffea,
+    ambient: 0x89c4d8,
+  },
+  {
+    top: 0x11499e,
+    mid: 0x44a3d6,
+    low: 0x86d7eb,
+    horizon: 0xfff0bc,
+    halo: 0xffd883,
+    sun: 0xffffec,
+    cloud: 0xfff8d9,
+    cloudShade: 0x759ac9,
+    sand: 0x75bebf,
+    lit: 0xfff0bd,
+    half: 0x55abbd,
+    shade: 0x53527d,
+    deep: 0x273b6c,
+    edge: 0xffdb8a,
+    air: 0x96d9e9,
+    haze: 0x5992c3,
+    accent: 0xffeb85,
+    ambient: 0x9dbcdc,
+  },
+  {
+    top: 0x030a2b,
+    mid: 0x172865,
+    low: 0x53498e,
+    horizon: 0xbe88b8,
+    halo: 0x81bbee,
+    sun: 0xe9fffb,
+    cloud: 0x7263be,
+    cloudShade: 0x272d64,
+    sand: 0x5c75a7,
+    lit: 0xc9ddff,
+    half: 0x554d91,
+    shade: 0x182652,
+    deep: 0x090b29,
+    edge: 0x95cfff,
+    air: 0x656dad,
+    haze: 0x312e67,
+    accent: 0x72ffee,
+    ambient: 0x749ddb,
+  },
+]
+for (const pal of [...palettes, ...marine]) for (const k of colors) pal[k] = rgb(pal[k])
 const glslColor = (k) => 'c' + k.charAt(0).toUpperCase() + k.slice(1)
 export function lightRig() {
   const r = rng(1122),
@@ -122,6 +184,8 @@ export function lightRig() {
     uNoise: uniform(noise),
     uTime: uniform(0),
     uNight: uniform(0),
+    uSea: uniform(0),
+    uFinal: uniform(0),
     uDay: uniform(0),
     uSun: uniform(vec(0.32, 0.16, -1).normalize()),
     uLight: uniform(vec(0.52, 0.46, -1).normalize()),
@@ -135,7 +199,20 @@ export function lightRig() {
     uWind: uniform(1),
   }
   for (const k of colors) u[glslColor(k)] = uniform(vec())
-  function update(t, day) {
+  function update(t, day, sea = 0, finale = 0) {
+    u.uSea.value = sea
+    u.uFinal.value = finale
+    u.uTime.value = t
+    u.uDay.value = day
+    if (sea) {
+      const pal = marine[sea - 1]
+      const glow = sea === 3 ? 0.55 * smooth(8, 16, finale) : 0.2 * smooth(1, 6, finale)
+      for (const k of colors)
+        u[glslColor(k)].value.lerpVectors(pal[k], (sea === 3 ? marine[0] : palettes[4])[k], glow)
+      u.uNight.value = [0, 0.43, 0.03, 1][sea] - glow * 0.31
+      u.uSun.value.set([0, 0.31, -0.39, 0.38][sea], [0, 0.16, 0.31, 0.256][sea], -1).normalize()
+      return
+    }
     const p = clamp(day, 0, 5),
       s = Math.min(4, p | 0),
       f = p - s
@@ -152,7 +229,7 @@ export function lightRig() {
 }
 export const atmos = `
   uniform sampler2D uNoise;
-  uniform float uTime,uNight,uDay,uWind,uGround;
+  uniform float uTime,uNight,uDay,uWind,uGround,uSea,uFinal;
   uniform vec3 uSun, uLight, uHero;
   uniform vec4 uEcho;
   uniform vec2 uViewport;

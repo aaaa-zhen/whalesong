@@ -92,8 +92,15 @@ function valueAt(data, x, z) {
     k = i + j * nx
   return mix(mix(data[k], data[k + 1], a - i), mix(data[k + nx], data[k + nx + 1], a - i), b - j)
 }
-export const height = (x, z) => valueAt(heights, x, z)
+// The mirror lagoon, the top of the cloud bank and the ice sheet all
+// provide a level surface. Share that datum with the camera and particles.
+let overSea = false
+export function setOverSea(active) {
+  overSea = active
+}
+export const height = (x, z) => (overSea ? 0 : valueAt(heights, x, z))
 export function normal(x, z) {
+  if (overSea) return vec(0, 1, 0)
   return vec(-valueAt(slopeX, x, z), 1, -valueAt(slopeZ, x, z)).normalize()
 }
 export function ground(x, z, dy = 0) {

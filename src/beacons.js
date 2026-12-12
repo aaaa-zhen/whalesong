@@ -241,7 +241,7 @@ export function compass(scene, u) {
   const wave = flare(burst, 0, 0.34, 0, 5, 4, 0xffcc67, 0.69, 0.39)
   let life = 15,
     hasTarget = false
-  function ping(pos, target) {
+  function ping(pos, target, aerial = false) {
     life = 0
     burst.position.copy(pos)
     burst.position.y += 1.13
@@ -253,6 +253,7 @@ export function compass(scene, u) {
       const f = ((i + 1) / 27) * Math.min(1, 80 / Math.max(1, d))
       const p = ground(mix(pos.x, target.x, f), mix(pos.z, target.z, f))
       p.y += 0.79 + Math.max(0, (pos.y - p.y) * (1 - f * 4)) * clamp(1 - f * 6) + 0.58 * sin(f * TAU)
+      if (aerial) p.y = mix(pos.y + 1.2, target.y, f) + 0.61 * sin(PI * f)
       const n = nodes[i]
       n.position.copy(p)
       n.userData.y = p.y

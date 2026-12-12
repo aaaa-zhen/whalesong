@@ -16,6 +16,8 @@ import { landscape } from './landscape.js'
 import { traces } from './traces.js'
 import { motes } from './glow.js'
 import { ruins } from './ruins.js'
+import { bookFrom, firstUnfinished, available } from './tide-map.js'
+import { tideJourney } from './voyage.js'
 
 // The bookmark stores only durable progress. Transient motion, camera banks
 // and particle state restart from a stable point on the sand.
@@ -63,21 +65,26 @@ function createGame() {
     age: 200,
     collection: new Set(),
     saved: readBookmark(),
+    book: bookFrom(retrieve('tides')),
+    tide: null,
+    tidalLink: new URLSearchParams(location.search).get('voyage') === 'tides',
     finale: 0,
     travel: 0,
     aim: false,
     rest: 0,
   }
   sky(scene, u)
-  const terrain = dunes(scene, u)
+  const desert = new THREE.Group()
+  scene.add(desert)
+  const terrain = dunes(desert, u)
   const hero = traveler(scene, u)
   swifts(scene, u)
   const pods = whales(scene, u)
-  const remains = ruins(scene, u, player.blocks)
-  const places = beacons(scene, u, player.blocks)
-  const plants = landscape(scene, u, player.blocks)
+  const remains = ruins(desert, u, player.blocks)
+  const places = beacons(desert, u, player.blocks)
+  const plants = landscape(desert, u, player.blocks)
   const trails = traces(scene, u)
-  const route = currents(scene, u, collect)
+  const route = currents(desert, u, collect)
   const echo = compass(scene, u)
   motes(scene, u, 1470, vec(), 21, 10, 0)
   const ui = new UI(state, sound, follow, action)
@@ -92,6 +99,22 @@ function createGame() {
     zoom(d) {
       if (isPlaying()) follow.zoom = clamp(follow.zoom + d, -2.31, 4.28)
     },
+  })
+  const tides = tideJourney({
+    scene,
+    camera,
+    renderer,
+    u,
+    desert,
+    state,
+    player,
+    input,
+    follow,
+    echo,
+    trails,
+    sound,
+    ui,
+    checkpoint,
   })
   let last = performance.now(),
     lastSave = 0,
@@ -110,6 +133,13 @@ function createGame() {
   // may evict its tab during the cinematic before the player chooses to explore.
   const returnPoint = { x: towers[2].x, z: towers[2].z + 5, yaw: 2.61 }
   function checkpoint() {
+    if (state.tide) {
+      if (!isPlaying()) return
+      state.tide.record(state, pos, follow.yaw)
+      store('tides', state.book)
+      lastSave = state.clock
+      return
+    }
     if (!isPlaying() || state.clock < 1 || (state.travel < 6 && state.stage === 0)) return
     const { stage, clock, collection, travel } = state
     const finished = stage === 3 && state.mode === 'play'
@@ -135,6 +165,11 @@ function createGame() {
     lastSave = clock
   }
   function start(load) {
+    tides.exit()
+    if (state.book.last !== -1) {
+      state.book.last = -1
+      store('tides', state.book)
+    }
     const s = load ? state.saved : null
     if (!s) {
       state.saved = null
@@ -157,6 +192,7 @@ function createGame() {
     ui.messageUntil = 0
     if (s) player.reset(s.x, s.z, s.yaw)
     else player.reset()
+    player.canSoar = free && state.collection.size === feathers.length
     follow.vertical = pos.y
     follow.targetYaw = follow.yaw = s?.yaw || 0
     follow.pitch = follow.pitchGoal = 0.13
@@ -217,6 +253,7 @@ function createGame() {
     }
   }
   function destination() {
+    if (state.tide) return state.tide.target
     if (state.stage < 3) return towers[state.stage]
     let found = null,
       min = Infinity
@@ -247,6 +284,7 @@ function createGame() {
     sound.effect(name, player)
     trails.event(name, player, state.t)
     if (name === 'sing') {
+      if (state.tide) return tides.sing()
       const target = destination()
       echo.ping(pos, target)
       if (!towers[state.stage]) {
@@ -296,6 +334,31 @@ function createGame() {
   }
   function action(name, code) {
     if (contextLost) return true
+    if (name === 'map' || (ui.mapOpen && name === 'pause')) {
+      if (state.mode === 'ride') return true
+      if (ui.mapOpen) {
+        ui.map(false)
+        if (!ui.menuOpen) sound.pause(false)
+      } else {
+        checkpoint()
+        input.clear()
+        sound.pause(true)
+        ui.map(true)
+      }
+      last = performance.now()
+      return true
+    }
+    if (name === 'voyage' || name === 'desert') {
+      if (name === 'voyage' && !available(state.book, code)) return true
+      if (ui.mapOpen) ui.map(false)
+      if (ui.menuOpen) menu(false)
+      input.clear()
+      if (name === 'voyage') tides.start(code)
+      else start(true)
+      last = performance.now()
+      return true
+    }
+    if (ui.mapOpen) return true
     if (name === 'fullscreen') {
       try {
         const promise = fullscreen()
@@ -307,7 +370,8 @@ function createGame() {
       if (name === 'resume' || name === 'pause') menu(false)
       else if (name === 'restart') {
         menu(false)
-        start(false)
+        if (state.tide) tides.start(state.tide.level, true)
+        else start(false)
       } else if (name === 'mute') ui.toggleMute()
       return true
     }
@@ -327,17 +391,32 @@ function createGame() {
         )
       )
         return
-      if (['enter', 'jump', 'key', 'press', 'sing'].includes(name)) start(true)
+      if (['enter', 'jump', 'key', 'press', 'sing'].includes(name)) {
+        if (state.book.last >= 0 || state.tidalLink)
+          tides.start(state.book.last >= 0 ? state.book.last : firstUnfinished(state.book))
+        else start(true)
+      }
       return true
     }
     if (state.mode === 'after') {
-      if (name === 'again' || name === 'enter') {
+      if (name === 'next' || name === 'enter') {
+        const level = state.tide ? Math.min(2, state.tide.level + 1) : firstUnfinished(state.book)
+        tides.start(level)
+        return true
+      }
+      if (state.tide) {
+        if (name === 'roam') tides.start(state.tide.level)
+        if (name === 'again') action('map')
+        return true
+      }
+      if (name === 'again') {
         input.clear()
         start(false)
       }
       if (name === 'roam') {
         input.clear()
         player.reset(returnPoint.x, returnPoint.z, returnPoint.yaw)
+        player.canSoar = state.collection.size === feathers.length
         sound.clearEnding()
         state.day = 4
         state.age = 30
@@ -362,6 +441,7 @@ function createGame() {
     if (name === 'jump') player.jump()
     if (name === 'sing') player.sing(state.t)
     if (name === 'center') {
+      if (state.tide?.target) return tides.aim()
       const goal = destination()
       if (goal) follow.lookAt(pos, goal)
       else {
@@ -372,6 +452,7 @@ function createGame() {
   }
   function finish() {
     if (state.mode !== 'ride') return
+    if (state.tide) return tides.finish()
     if (state.finale < 16.1) {
       state.finale = 16.12
       finalFlight(0)
@@ -433,28 +514,32 @@ function createGame() {
     renderer.setSize(innerWidth, innerHeight, false)
     u.uViewport.value.set(canvas.width, canvas.height)
     glass.resize(canvas.width, canvas.height, tier < 2 ? 4 : 0)
-    if (ui.menuOpen) draw()
+    if (ui.menuOpen || ui.mapOpen) draw()
   }
   function update(dt) {
     state.t += dt
     state.age += dt
     const t = state.t,
       stage = state.stage
-    const target = towers[stage] || endPoint
+    const voyage = state.tide
+    const target = voyage ? voyage.target || endPoint : towers[stage] || endPoint
     const d = dist(pos, target)
     const ang = turn(follow.yaw, Math.atan2(pos.x - target.x, pos.z - target.z))
     const play = isPlaying()
     if (play) {
-      player.canSoar = state.mode === 'free' && state.collection.size === feathers.length
+      player.canSoar = voyage
+        ? voyage.level === 1 || voyage.complete
+        : state.mode === 'free' && state.collection.size === feathers.length
       state.intro = damp(state.intro, 0, 2.62, dt)
       state.clock += dt
       state.rest = Math.max(0, state.rest - dt)
       state.travel += player.speed * dt
       input.poll(dt)
       const steps = Math.ceil(dt * 90)
-      if (state.rest > 0) throughGate(dt)
+      if (voyage) tides.move(dt, steps)
+      else if (state.rest > 0) throughGate(dt)
       else for (let i = 0; i < steps; i++) player.update(dt / steps, input, follow.yaw)
-      if (stage < 3) {
+      if (!voyage && stage < 3) {
         const from = stage ? towers[stage - 1] : { x: 0, z: 0 }
         const goal = stage + smooth(0.52, 0.97, 1 - d / dist(from, target)) * 0.36
         state.day = damp(state.day, goal, 0.7, dt)
@@ -463,26 +548,37 @@ function createGame() {
           state.aim = false
         }
         if (stage > 0 && state.age >= 3.15 && state.age - dt < 3.15) ui.showArea()
-      } else state.day = (state.day + dt / 48) % 5
+      } else if (!voyage) state.day = (state.day + dt / 48) % 5
       if (state.clock - lastSave > 5) checkpoint()
     }
-    if (state.mode === 'ride') finalFlight(dt)
-    else if (state.mode !== 'after') follow.update(dt, t, player, state.intro, stage, state.age)
-    light.update(t, state.day)
+    if (state.mode === 'ride') {
+      if (voyage) tides.fly(dt)
+      else finalFlight(dt)
+    } else if (state.mode !== 'after')
+      follow.update(dt, t, player, state.intro, voyage ? -1 : stage, state.age)
+    light.update(t, state.day, voyage ? voyage.level + 1 : 0, state.finale)
     const narrow = 1 - smooth(0.45, 1.47, camera.aspect)
     u.uSun.value.x *= 1 - 0.444 * narrow
     u.uSun.value.normalize()
     u.uHero.value.copy(pos)
     u.uGround.value = height(pos.x, pos.z)
-    route.update(dt, t, player, state.collection, play)
-    places.update(dt, t, player, stage, state.age)
-    terrain(pos)
-    plants(pos)
+    if (voyage) tides.terrain.update(dt, t, player, voyage, state.finale)
+    else {
+      route.update(dt, t, player, state.collection, play)
+      places.update(dt, t, player, stage, state.age)
+      terrain(pos)
+      plants(pos)
+    }
     echo.update(dt, t)
     trails.update(dt, t, player)
     sound.update(dt, t, player, state.day, 1 - smooth(5, 51, d), -sin(ang), state.mode !== 'title')
-    pods.update(dt, t, pos, state.day, state.intro, state.finale, narrow)
-    pods.follow(dt, t, player, play && state.collection.size === feathers.length)
+    pods.update(dt, t, pos, state.day, state.intro, voyage && voyage.level < 2 ? 0 : state.finale, narrow)
+    pods.follow(
+      dt,
+      t,
+      player,
+      play && (voyage ? voyage.complete : state.collection.size === feathers.length),
+    )
     hero.animate(t, dt, player)
     camera.updateMatrixWorld()
     ui.update(player, camera, destination())
@@ -490,16 +586,17 @@ function createGame() {
   function draw() {
     renderer.info.reset()
     shadow(pos)
+    if (state.tide) tides.terrain.reflect(tier)
     glass.draw()
   }
   function render(dt) {
-    if (!ui.menuOpen) {
+    if (!ui.menuOpen && !ui.mapOpen) {
       update(dt)
       draw()
     } else ui.update(player, camera)
   }
   function adapt(elapsed) {
-    if (ui.menuOpen || document.hidden) return
+    if (ui.menuOpen || ui.mapOpen || document.hidden) return
     cooldown = Math.max(0, cooldown - elapsed)
     if (cooldown > 0 || elapsed > 0.75) return
     slow = clamp(slow + (elapsed > 1 / 34 ? 1 : -1), 0, 52)
@@ -536,7 +633,7 @@ function createGame() {
     last = performance.now()
     input.clear()
     resize()
-    if (!ui.menuOpen && !document.hidden) sound.pause(false)
+    if (!ui.menuOpen && !ui.mapOpen && !document.hidden) sound.pause(false)
     loading.querySelector('button').hidden = true
     loading.classList.add('ready')
   })
@@ -547,7 +644,7 @@ function createGame() {
       sound.pause(true)
     } else {
       last = performance.now()
-      if (!ui.menuOpen && !contextLost) {
+      if (!ui.menuOpen && !ui.mapOpen && !contextLost) {
         sound.pause(false)
         sound.start()
       }
@@ -573,6 +670,7 @@ function createGame() {
       pods,
       remains,
       places,
+      tides,
       pos,
       u,
       ground,
@@ -588,7 +686,7 @@ function createGame() {
   // Retry on the gesture that Safari accepts or after an interruption.
   const unlock = (event) => {
     if (event.target?.closest?.('#mute')) return
-    if (!ui.menuOpen && !contextLost && !document.hidden) sound.unlock()
+    if (!ui.menuOpen && !ui.mapOpen && !contextLost && !document.hidden) sound.unlock()
   }
   for (const event of ['pointerup', 'touchend', 'click', 'keydown'])
     addEventListener(event, unlock, { passive: true })

@@ -33,6 +33,7 @@ export class Motion {
     this.slide = 0
     this.boost = 0
     this.canSoar = false
+    this.flightGate = null
     this.sailing = false
     this.power = 0
     this.beat = 0
@@ -72,7 +73,16 @@ export class Motion {
     this.boost = Math.max(this.boost - dt, 0)
     this.updraft = Math.max(this.updraft - dt, 0)
     const targetSpeed = 8.1 + downhill * 5.7 - this.slide * downhill * 0.83 + Math.min(0, grade) * 2.25
-    const maxSpeed = mix(targetSpeed, 14.6 + 7.3 * this.power, this.glide) + clamp(this.boost) * 4.1
+    let maxSpeed = mix(targetSpeed, 14.6 + 7.3 * this.power, this.glide) + clamp(this.boost) * 4.1
+    // A saved game may restart on the cloud deck directly under a ring.
+    // Give the updraft enough time to lift the player on the approach.
+    if (this.flightGate && input.hold) {
+      const q = this.flightGate
+      const ahead = (q.x - p.x) * dx + (q.z - p.z) * dz
+      if (ahead > 0 && ahead < 68 && Math.abs(p.y + 1 - q.y) > 5) {
+        maxSpeed = Math.min(maxSpeed, (Math.max(0, ahead - 1.6) * 8.2) / Math.abs(q.y - p.y - 1))
+      }
+    }
     if (wants) {
       const desired = Math.atan2(-dx, -dz)
       const ang = turn(this.yaw, desired)
@@ -112,9 +122,11 @@ export class Motion {
         if (climb && sin(prev) >= 0 && sin(this.beat) < 0) this.event('wing')
         // Sample the next slope as well as the ground beneath the traveler.
         const ridge = height(p.x + v.x * 0.76, p.z + v.z * 0.76)
-        const clearance = 28.6 + mix(floor, ridge, 0.55) - p.y
+        const clearance = this.flightGate
+          ? this.flightGate.y - 1 - p.y
+          : 28.6 + mix(floor, ridge, 0.55) - p.y
         const rate = climb
-          ? clamp(clearance * 0.74, -7.3, 10.9) - 1.52 * cos(this.beat)
+          ? clamp(clearance * (this.flightGate ? 1.5 : 0.74), -8.7, 10.9) - 1.52 * cos(this.beat)
           : -clamp((p.y - floor) * 0.48 + 2.18, 2.18, 10.3)
         v.y = damp(v.y, rate, 3.7, dt)
       } else if (soar) {
@@ -216,7 +228,11 @@ export class Follow {
       const cruising = 0.23 + 0.062 * clamp((p.y - height(p.x, p.z)) / 30)
       this.pitchGoal = damp(
         this.pitchGoal,
-        hero.sailing ? cruising : 0.113 + 0.49 * slope + 0.095 * flight,
+        hero.flightGate
+          ? 0.067 - clamp((hero.flightGate.y - p.y - 1) * 0.014, -0.179, 0.25)
+          : hero.sailing
+            ? cruising
+            : 0.113 + 0.49 * slope + 0.095 * flight,
         1.8,
         dt,
       )
