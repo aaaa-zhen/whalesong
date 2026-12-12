@@ -1,0 +1,12 @@
+node_modules
+qa/*
+!qa/.gitkeep
+.DS_Store
+.venv
+__pycache__
+.env
+.env.*
+*.local
+*.log
+/index.html
+/extras/

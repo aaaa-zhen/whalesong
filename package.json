@@ -1,0 +1,36 @@
+{
+  "name": "whalesong",
+  "version": "1.0.0",
+  "private": true,
+  "description": "沙海鲸歌 · an original browser adventure",
+  "type": "module",
+  "scripts": {
+    "dev": "node tools/serve.mjs",
+    "build": "node tools/build.mjs",
+    "start": "node tools/serve.mjs",
+    "test": "node tools/check.mjs",
+    "test:play": "node tools/through.mjs",
+    "test:webkit": "node tools/through.mjs --webkit",
+    "format": "prettier --write \"src/*.js\" src/style.css \"tools/*.mjs\" package.json",
+    "test:site": "node tools/site.mjs && node tools/site.mjs --webkit",
+    "test:mobile": "node tools/site.mjs --play"
+  },
+  "dependencies": {
+    "three": "0.185.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1",
+    "playwright": "1.65.2",
+    "prettier": "3.10.2"
+  },
+  "prettier": {
+    "singleQuote": true,
+    "semi": false,
+    "printWidth": 106
+  },
+  "homepage": "https://aaaa-zhen.github.io/whalesong/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aaaa-zhen/whalesong.git"
+  }
+}
