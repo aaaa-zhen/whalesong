@@ -549,6 +549,11 @@ kbd {
 #stick.down {
   background: #38243642;
 }
+#world,
+#pad button {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
 #pad button {
   height: 70px;
   width: 70px;

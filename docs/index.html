@@ -590,6 +590,11 @@ kbd {
 #stick.down {
   background: #38243642;
 }
+#world,
+#pad button {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
 #pad button {
   height: 70px;
   width: 70px;
@@ -1670,6 +1675,18 @@ body:not([data-scene='after']) #ending {
     <button type="button" id="retry" hidden>重新加载</button>
     <noscript>请开启 JavaScript 后重新打开游戏。</noscript>
   </div>
+  <script>
+    // Safari may handle a second finger or a rapid tap as page zoom. These
+    // surfaces use pointer events. Leave click-based menus and sliders alone.
+    for (const surface of document.querySelectorAll('#world, #pad button')) {
+      const guard = (e) => {
+        if (e.cancelable && !(window.visualViewport?.scale > 1.01)) e.preventDefault()
+      }
+      for (const type of ['touchstart', 'gesturestart', 'gesturechange']) {
+        surface.addEventListener(type, guard, { passive: false })
+      }
+    }
+  </script>
   <script type="application/json" id="score" data-files>{"horizon":"./media/horizon.mp3?v=d31504252e0e","tide":"./media/tide.mp3?v=30abcbe6662a","flight":"./media/flight.mp3?v=7eef19727dd1","sunrise":"./media/sunrise.mp3?v=867a1d58b652"}</script>
   <script>(()=>{/**
  * @license

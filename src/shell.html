@@ -143,6 +143,18 @@
     <button type="button" id="retry" hidden>重新加载</button>
     <noscript>请开启 JavaScript 后重新打开游戏。</noscript>
   </div>
+  <script>
+    // Safari may handle a second finger or a rapid tap as page zoom. These
+    // surfaces use pointer events. Leave click-based menus and sliders alone.
+    for (const surface of document.querySelectorAll('#world, #pad button')) {
+      const guard = (e) => {
+        if (e.cancelable && !(window.visualViewport?.scale > 1.01)) e.preventDefault()
+      }
+      for (const type of ['touchstart', 'gesturestart', 'gesturechange']) {
+        surface.addEventListener(type, guard, { passive: false })
+      }
+    }
+  </script>
   <!-- SCORE -->
   <script>/* BUNDLE */</script>
   <script>/* PREVIEW */</script>
