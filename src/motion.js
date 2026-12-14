@@ -275,6 +275,9 @@ export class Follow {
         1.8,
         dt,
       )
+    } else if (hero.flightTower && stage === 1 && age < 9 && this.manual <= 0 && !this.reduced) {
+      // Keep the guide in view when the player pauses on the first slope.
+      this.pitchGoal = damp(this.pitchGoal, -0.025, 1.7, dt)
     }
     this.yaw += turn(this.yaw, this.targetYaw) * ease(16, dt)
     this.pitch = damp(this.pitch, this.pitchGoal, 10, dt)
@@ -304,10 +307,13 @@ export class Follow {
     this.vertical = clamp(this.vertical, p.y - 0.83, p.y + 0.44)
     let anchor = this.vertical + mix(1.19 + d * (0.084 + flight * 0.016), 2.35 + wide * 0.26, intro)
     let y = anchor + Math.tan(pitch) * d
+    // Check the line of sight to the body. A terrain sample very close
+    // to the feet used to tip the whole camera down on a sloping dune.
+    const sight = p.y + 0.52
     for (let i = 1; i <= 7; i++) {
       const k = i / 7,
         h = height(p.x + d * backX * k, p.z + d * backZ * k)
-      y = Math.max(y, p.y + 0.04 + (h + 0.072 + k * 0.61 - p.y - 0.04) / k)
+      y = Math.max(y, sight + (h + 0.072 + k * 0.61 - sight) / k)
     }
     pitch = Math.atan2(y - anchor, d)
     camera.position.set(p.x + d * backX, y, p.z + d * backZ)

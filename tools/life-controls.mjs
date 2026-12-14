@@ -143,7 +143,18 @@ try {
     else await step(chapter === 3 ? 162 : 102)
   }
   assert.equal((await step(1)).n, 4)
-  await page.evaluate(() => window.story.start(2))
+  // The last tower should be behind the camera, and the guide should
+  // remain in shot even if we wait for the launch to settle.
+  const view = await page.evaluate(() => {
+    const g = window.story
+    g.start(2)
+    g.step(37)
+    const cameraZ = g.camera.position.z
+    g.step(108)
+    const { x, y, z } = g.whale.position.clone().project(g.camera)
+    return { cameraZ, x, y, z }
+  })
+  assert.ok(view.cameraZ < -103 && view.z < 1 && Math.max(Math.abs(view.x), Math.abs(view.y)) < 0.85)
   await key.down('w')
   await key.down('Space')
   const overhead = await page.evaluate(() => {

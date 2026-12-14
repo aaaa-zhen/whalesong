@@ -176,6 +176,12 @@ function createGame() {
   // Interaction, on-screen prompts and the compass share one radius.
   const reach = [0, 13, 13, 13, 12.5, 7, 3.25, 3.25, 3.8, 4, 3.5, 2, 5]
   const pt = (x, z) => vec(x, 0, z)
+  // Leave enough room behind the traveler for the full follow camera.
+  // Starting inside the last ring puts its flare in front of the whale.
+  const beyondTower = (from, to) => {
+    const t = 10 / dist(from, to)
+    return pt(mix(from.x, to.x, t), mix(from.z, to.z, t))
+  }
   const stops = {
     6: [pt(-2, -11), pt(-2.88, -15.12), pt(-.56, -22)],
     7: [pt(4.1, -18.5), pt(-2.88, -15.12), pt(3.25, -22.55), pt(-.56, -22)],
@@ -308,7 +314,7 @@ function createGame() {
     else sound.region(n < 4 || n === 12 ? -1 : n === 5 ? 1 : n >= 9 ? 2 : 0)
     sound.whaleTime = n === 2 ? 1.5 : 18
     const spawn = n === 2 || n === 3
-      ? towers[n - 2]
+      ? beyondTower(towers[n - 2], towers[n - 1])
       : n === 7 || n === 8 || n === 10
       ? pt(0, -9)
       : pt(n === 9 || n === 11 ? -.61 : 0, 0)
@@ -806,7 +812,7 @@ function createGame() {
     u.uSun.value.normalize()
     if (biome >= 0) ocean.update(dt, t, player, v, 0)
     else {
-      places.update(dt, t, player, state.stage, state.age)
+      places.update(dt, t, player, state.stage, transition ? state.age : Infinity)
       terrain(pos)
       plants(pos)
     }
