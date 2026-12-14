@@ -65,16 +65,16 @@
     <div id="teach" class="teach">
       <div class="pc">
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
-        <span><kbd>空格</kbd> 跳跃 · 长按滑翔</span>
+        <span><kbd>空格</kbd> 跳跃 · 长按飞行</span>
         <span><kbd>E</kbd> 鸣唱</span>
         <span>拖动视角</span>
       </div>
-      <div class="touch">左侧移动　右侧转向　长按羽翼滑翔</div>
+      <div class="touch">左侧移动　右侧转向　长按羽翼飞行</div>
     </div>
     <div class="touch" id="pad">
       <div id="stick"><b></b></div>
       <button data-touch="sing" class="sing" aria-label="鸣唱"><svg><use href="#i-song"/></svg></button>
-      <button data-touch="jump" class="jump" aria-label="跳跃和滑翔"><svg><use href="#i-wing"/></svg></button>
+      <button data-touch="jump" class="jump" aria-label="轻点跳跃，长按飞行"><svg><use href="#i-wing"/></svg></button>
       <button data-touch="center" class="center" aria-label="朝向风塔"><svg><use href="#i-compass"/></svg></button>
     </div>
   </div>
@@ -110,14 +110,14 @@
       <div class="bindings pc">
         <span>移动</span><span>W A S D / 方向键</span>
         <span>转动视角 · 远近</span><span>鼠标拖动 · 滚轮</span>
-        <span>跳跃 · 滑翔</span><span>空格 · 长按空格</span>
+        <span class="flight-label">跳跃 · 飞行</span><span>空格 · 长按空格</span>
         <span>鸣唱 · 指路</span><span>E / 点击画面</span>
         <span>朝向目标</span><span>R</span>
         <span>隐藏界面 · 暂停</span><span>H · Esc</span>
       </div>
       <div class="bindings touch">
         <span>移动 · 转动视角</span><span>左侧滑动 · 右侧滑动</span>
-        <span>跳跃 · 滑翔</span><span>轻点 · 长按羽翼</span>
+        <span class="flight-label">跳跃 · 飞行</span><span>轻点 · 长按羽翼</span>
         <span>鸣唱 · 指路</span><span>轻点星芒</span>
         <span>朝向目标</span><span>轻点罗盘</span>
       </div>
@@ -136,7 +136,7 @@
       <div class="smalltitle">WHALESONG</div>
       <h2 id="map-title">拾忆</h2>
       <div id="map-list"></div>
-      <p>试演版 · 十二章均可单独体验，选章将切换续玩位置</p>
+      <p>试演版 · 选章会更改下次续玩的位置</p>
     </div>
   </div>
   <div id="loading" role="status"><svg class="crest"><use href="#i-crest"/></svg><p>风正吹向沙海</p>

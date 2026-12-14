@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { group, grid, mesh, rng, cos, sin, mix, uniform, TAU, PI } from './math.js'
 import { height, towers } from './dunes.js'
+import { bridges } from './bridges.js'
 import { Mason, stoneMaterial, brass, deep, sandstone, slate, ochre } from './stone.js'
 import { atmos } from './light.js'
 
@@ -209,15 +210,7 @@ export function ruins(scene, u, blocks) {
   spire(starter, 23, -56, 6.4, 1.1, -0.041, -0.19, true, 0)
   spire(starter, 26, -73, 5.4, 1.25, 0.07, -0.38, false, 0)
   starter.finish(all, mat)
-  const spans = [
-    [-51, -137, 0.09, 4, 12.3, 6.4, 1.37, 1],
-    [123, -231, 0.288, 4, 20, 8.5, 2.03, 1],
-    [-65, -251, -0.24, 5, 11, 7.9, 1.91, 3],
-    [-126, -351, -0.91, 6, 26, 9.3, 2.22, 4],
-    [31, -393, -0.47, 4, 16, 9, 1.84, 0],
-    [36, -608, 0.26, 7, 25, 11, 2.17, 2],
-  ]
-  for (const [x, z, yaw, n, y, w, th, broken] of spans) {
+  for (const [x, z, yaw, n, y, w, th, broken] of bridges) {
     const m = new Mason()
     archway(m, x, z, yaw, n, y, w, th, broken)
     for (let j = 0; j <= n; j++) {

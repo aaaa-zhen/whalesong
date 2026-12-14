@@ -5,7 +5,8 @@ import { available, chapters, countFor, firstUnfinished } from './tide-map.js'
 export const get = (selector) => document.querySelector(selector)
 const doc = document.documentElement,
   body = document.body
-const touch = () => matchMedia('(pointer:coarse),(max-width:720px)').matches
+const touchScreen = matchMedia('(pointer:coarse),(max-width:720px)')
+export const touch = () => touchScreen.matches
 function setIcon(id, icon, label, key = '') {
   const el = get(id)
   el.querySelector('use').setAttribute('href', '#i-' + icon)
@@ -85,8 +86,9 @@ export class UI {
       button.addEventListener('click', () => {
         button.blur()
         if (action === 'restart' && performance.now() > this.confirmUntil) {
+          if (!this.confirmUntil) this.restartLabel = button.textContent
           this.confirmUntil = performance.now() + 3400
-          button.textContent = this.state.tide ? '再次点击，确认重玩' : '再次点击，确认从头开始'
+          button.textContent = '再点一次，确认重玩'
           return
         }
         act(action)
@@ -162,7 +164,7 @@ export class UI {
     }
   }
   toggleHUD() {
-    if (touch()) return
+    if (touch() && !this.clean) return
     this.clean = !this.clean
     body.classList.toggle('clean', this.clean)
   }
@@ -359,14 +361,22 @@ export class UI {
     const guide = touch() ? '轻点星芒' : '按 E 鸣唱'
     this.flash(ready ? hold + '，和小鲸一起飞' : guide + '，找齐星羽和小鲸一起飞', 5.6)
   }
-  point(player, camera, target, meters, alwaysShow) {
-    const p = vec(target.x, target.y + (this.state.tide ? 1.6 : 10), target.z)
+  point(
+    player,
+    camera,
+    target,
+    meters,
+    alwaysShow,
+    offset = this.state.tide ? 1.6 : 10,
+    reach = this.state.tide ? 7 : 14,
+  ) {
+    const p = vec(target.x, target.y + offset, target.z)
     p.project(camera)
     const behind = p.z > 1 || p.z < -1
     const out = behind || Math.abs(p.x) > 0.88 || p.y > 0.71 || p.y < -0.76
     if (
       (!out && !alwaysShow) ||
-      meters < (this.state.tide ? 7 : 14) ||
+      meters <= reach ||
       this.state.age < 2.8 ||
       this.state.t < this.areaUntil
     ) {
@@ -400,7 +410,7 @@ export class UI {
     if (this.menuOpen) {
       if (performance.now() > this.confirmUntil && this.confirmUntil) {
         this.confirmUntil = 0
-        get('#restart').textContent = this.state.tide ? '重玩本关' : '重新开始'
+        get('#restart').textContent = this.restartLabel
       }
       return
     }

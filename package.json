@@ -16,7 +16,7 @@
     "test:mobile": "node tools/site.mjs --play",
     "test:tides": "node tools/tides.mjs",
     "test:tides:webkit": "node tools/tides.mjs --webkit",
-    "test:life": "node tools/life-test-build.mjs && node tools/life-through.mjs fast && node tools/life-mobile.mjs wk && node tools/life-mobile.mjs"
+    "test:life": "node tools/life-test-build.mjs && node tools/life-through.mjs fast && node tools/life-controls.mjs wk && node tools/life-controls.mjs && node tools/life-mobile.mjs wk && node tools/life-mobile.mjs"
   },
   "dependencies": {
     "three": "0.185.1"

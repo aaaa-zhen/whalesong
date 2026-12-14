@@ -1,5 +1,6 @@
 import { vec, mix, clamp, turn, damp, ease, smooth, sin, cos, dist } from './math.js'
 import { ground, height, normal, towers } from './dunes.js'
+import { bridgeHeight } from './bridges.js'
 
 export class Motion {
   constructor(onEvent) {
@@ -34,9 +35,24 @@ export class Motion {
     this.boost = 0
     this.canSoar = false
     this.flightGate = null
+    this.flightTower = null
+    this.flightSpeed = 22
+    this.flightHeight = 28.6
     this.sailing = false
     this.power = 0
     this.beat = 0
+  }
+  restoreHeight(y) {
+    // Older bookmarks only carry x/z. Do not put a returning flyer under
+    // the bridge or cloud ring that they had already climbed above.
+    const p = this.pos
+    if (!Number.isFinite(y) || y <= p.y || y - p.y > 80) return
+    p.y = y
+    if (this.flightTower && y === bridgeHeight(p.x, p.z)) return
+    this.grounded = false
+    this.sailing = true
+    this.air = this.glide = 1
+    this.airtime = 0.2
   }
   jump() {
     this.jumpBuffer = 0.17
@@ -50,6 +66,7 @@ export class Motion {
   launch(force = 15) {
     this.velocity.y = force
     this.grounded = false
+    this.sailing = false
     this.hover = 0.78
     this.airtime = 0.32
     this.updraft = 2.25
@@ -74,13 +91,19 @@ export class Motion {
     this.updraft = Math.max(this.updraft - dt, 0)
     const targetSpeed = 8.1 + downhill * 5.7 - this.slide * downhill * 0.83 + Math.min(0, grade) * 2.25
     let maxSpeed = mix(targetSpeed, 14.6 + 7.3 * this.power, this.glide) + clamp(this.boost) * 4.1
-    maxSpeed = Math.min(this.speedLimit ?? Infinity, maxSpeed)
+    const tower = this.flightTower
+    const approach = tower ? 1 - smooth(10, 27, dist(p, tower)) : 0
+    if (tower && (this.sailing || input.hold)) {
+      // Let the young traveler outpace a walk. Slow the last few metres so
+      // the player has time to sing even while still holding forward.
+      maxSpeed = Math.min(maxSpeed, mix(this.flightSpeed, 4.6, approach))
+    } else maxSpeed = Math.min(this.speedLimit ?? Infinity, maxSpeed)
     // A saved game may restart on the cloud deck directly under a ring.
     // Give the updraft enough time to lift the player on the approach.
     if (this.flightGate && input.hold) {
       const q = this.flightGate
       const ahead = (q.x - p.x) * dx + (q.z - p.z) * dz
-      if (ahead > 0 && ahead < 68 && Math.abs(p.y + 1 - q.y) > 5) {
+      if ((dist(p, q) < 3 || (ahead > 0 && ahead < 68)) && Math.abs(p.y + 1 - q.y) > 5) {
         maxSpeed = Math.min(maxSpeed, (Math.max(0, ahead - 1.6) * 8.2) / Math.abs(q.y - p.y - 1))
       }
     }
@@ -104,8 +127,7 @@ export class Motion {
     }
     this.jumpBuffer = Math.max(0, this.jumpBuffer - dt)
     this.airtime = this.grounded ? 0 : this.airtime + dt
-    // After the last feather, wing beats can support the traveler even
-    // outside a thermal. Releasing the key feathers the wings for landing.
+    // A tap stays a jump. Holding opens the wings even outside a thermal.
     const climb = this.canSoar && input.hold && this.airtime > 0.175
     if (climb && !this.sailing) {
       this.beat = 0
@@ -122,10 +144,19 @@ export class Motion {
         this.beat += dt * (4.53 + 0.77 * clamp(this.speed / 21))
         if (climb && sin(prev) >= 0 && sin(this.beat) < 0) this.event('wing')
         // Sample the next slope as well as the ground beneath the traveler.
-        const ridge = height(p.x + v.x * 0.76, p.z + v.z * 0.76)
-        const clearance = this.flightGate
-          ? this.flightGate.y - 1 - p.y
-          : 28.6 + mix(floor, ridge, 0.55) - p.y
+        const x = p.x + v.x * 0.76,
+          z = p.z + v.z * 0.76
+        let cruise = this.flightHeight + mix(floor, height(x, z), 0.55)
+        if (tower) {
+          // Stay clear until the trailing camera has also crossed the deck.
+          cruise = Math.max(cruise, bridgeHeight(x, z, 12) + 6, bridgeHeight(p.x, p.z, 10) + 5)
+        }
+        const altitude = this.flightGate
+          ? this.flightGate.y - 1
+          : tower
+            ? mix(cruise, tower.y + 8.6, approach)
+            : cruise
+        const clearance = altitude - p.y
         const rate = climb
           ? clamp(clearance * (this.flightGate ? 1.5 : 0.74), -8.7, 10.9) - 1.52 * cos(this.beat)
           : -clamp((p.y - floor) * 0.48 + 2.18, 2.18, 10.3)
@@ -155,7 +186,13 @@ export class Motion {
     }
     p.x = clamp(p.x, -292, 292)
     p.z = clamp(p.z, -744, 102)
-    const newFloor = height(p.x, p.z)
+    let newFloor = height(p.x, p.z)
+    if (tower) {
+      const deck = bridgeHeight(p.x, p.z)
+      // Land from above, but keep the arch open for players on foot.
+      if (p.y >= deck) newFloor = Math.max(newFloor, deck)
+      if (this.grounded && p.y - newFloor > 0.8) this.grounded = false
+    }
     if (this.grounded) p.y = newFloor
     else {
       p.y += v.y * dt
@@ -226,14 +263,15 @@ export class Follow {
       const a = height(p.x - 12 * x, p.z - 12 * z),
         b = height(p.x + 3 * x, p.z + 3 * z)
       const slope = clamp((b - a) / 15, -0.4, 0.47)
-      const cruising = 0.23 + 0.062 * clamp((p.y - height(p.x, p.z)) / 30)
+      const escort = hero.flightTower && (stage === 1 || (stage === 2 && age < 9))
+      const cruising = (escort ? 0.123 : 0.23) + 0.062 * clamp((p.y - height(p.x, p.z)) / 30)
       this.pitchGoal = damp(
         this.pitchGoal,
         hero.flightGate
           ? 0.067 - clamp((hero.flightGate.y - p.y - 1) * 0.014, -0.179, 0.25)
           : hero.sailing
             ? cruising
-            : 0.113 + 0.49 * slope + 0.095 * flight,
+            : Math.min(escort && flight > 0.1 ? 0.186 : 0.87, 0.113 + 0.49 * slope + 0.095 * flight),
         1.8,
         dt,
       )
@@ -258,7 +296,10 @@ export class Follow {
     this.distance = damp(this.distance, desired, 4.2, dt)
     if (intro === 1) this.distance = desired
     const d = this.distance + 0.1 * sin(t * 0.41) * idle
-    let pitch = mix(mix(this.pitch, -0.208, this.tower), 0.016 + idle * 0.0016 * sin(t * 0.37), intro)
+    const gatePitch = hero.flightTower
+      ? mix(-0.208, 0.08, smooth(0.6, 7.5, p.y - height(p.x, p.z)))
+      : -0.208
+    let pitch = mix(mix(this.pitch, gatePitch, this.tower), 0.016 + idle * 0.0016 * sin(t * 0.37), intro)
     this.vertical = damp(this.vertical, p.y, hero.grounded ? 13 : 7.3, dt)
     this.vertical = clamp(this.vertical, p.y - 0.83, p.y + 0.44)
     let anchor = this.vertical + mix(1.19 + d * (0.084 + flight * 0.016), 2.35 + wide * 0.26, intro)

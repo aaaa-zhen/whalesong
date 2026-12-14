@@ -1,36 +1,103 @@
 import * as THREE from 'three'
-import { vec, group, mesh, grid, TAU, PI, cos, sin, uniform, sample, smooth } from './math.js'
+import {
+  vec,
+  group,
+  mesh,
+  grid,
+  TAU,
+  PI,
+  cos,
+  sin,
+  uniform,
+  sample,
+  smooth,
+  damp,
+  clamp,
+  mix,
+  turn,
+} from './math.js'
 import { height } from './dunes.js'
+import { bridgeHeight } from './bridges.js'
 import { flare, motes } from './glow.js'
 import { atmos } from './light.js'
 import { joinSeam } from './paint.js'
 
 const vertex = `
-  uniform float phase;
+  uniform float phase, keel;
+  uniform mat4 spine[6];
   varying vec3 vWorld,vNormal,vP;
   varying vec2 vUv;
-  vec3 swim(vec3 p) {
-    float t=phase,tail=max(.0,1.2-p.x);
-    float w=sin(t*1.14+max(-5.,p.x)*.56);
-    float f=.012*min(6.8,tail)*min(6.8,tail);
-    p.y+=f*w+.092*sin(phase*.92+p.x*.71);
-    p.z+=.34*f*cos(phase*1.12+p.x*.6);
-    float flipper=max(.0,abs(p.z)-1.);
-    p.y+=flipper*(.4*sin(t*.99+abs(p.z)*.65)+.08*sign(p.z));
-    p.x-=flipper*(.16*cos(t*.99+abs(p.z)*.65));
-    return p;
+  mat2 hinge(float a){
+    float c=cos(a),s=sin(a);
+    return mat2(c,s,-s,c);
   }
   void main(){
     vUv=uv;
-    vec3 p=position;
+    vP=position;
+    vec3 p=position, N=normal;
     EXTRA
-    vP=p;
-    p=swim(p);
     vec4 world=modelMatrix*vec4(p,1.);
     vWorld=world.xyz;
-    vNormal=normalize((vec4(normalMatrix*normal,0.)*viewMatrix).xyz);
+    vNormal=normalize((vec4(normalMatrix*N,0.)*viewMatrix).xyz);
     gl_Position=projectionMatrix*viewMatrix*world;
   }`
+
+// +X points towards the nose. The skull stays stiff while the stroke
+// travels down the back. Rotate the normals with the skin, including fins.
+const back = `
+  float joint=clamp((.97-p.x)/1.47,0.,3.9999);
+  int i=int(joint);
+  float w=fract(joint);
+  mat4 pose=spine[i]*(1.-w)+spine[i+1]*w;
+  p=(pose*vec4(p,1.)).xyz;
+  N=mat3(pose)*N;`
+const shoulder = `
+  float side=sign(p.z), span=uv.y;
+  vec2 pivot=vec2(-.067,side*.72);
+  float feather=.19*sin(phase*.83-.7*span)+.06*sin(phase*.39+side);
+  mat2 tilt=hinge(side*feather+.15*keel);
+  p.yz=pivot+tilt*(p.yz-pivot);
+  N.yz=tilt*N.yz;
+  p.x-=span*span*(.18*cos(phase*.83-.4)+.14*side*keel);`
+const tail = `
+  float flex=uv.y*uv.y;
+  p.y+=flex*(.14*sin(phase-2.6)+.08*keel*sign(p.z));
+  p=(spine[5]*vec4(p,1.)).xyz;
+  N=mat3(spine[5])*N;`
+
+function swimmer(initial) {
+  const bones = Array.from({ length: 6 }, () => new THREE.Matrix4())
+  const phase = uniform(initial),
+    keel = uniform(0)
+  const pivot = vec(),
+    offset = vec(),
+    rotation = new THREE.Euler()
+  let power = 0.8
+  function bend(i, x, y, pitch, yaw) {
+    const bone = bones[i]
+    bone.makeRotationFromEuler(rotation.set(0, yaw, pitch, 'YXZ'))
+    pivot.set(x, y, 0)
+    offset.copy(pivot).applyMatrix4(bone)
+    bone.setPosition(pivot.sub(offset)).premultiply(bones[i - 1])
+  }
+  function swim(dt, rate, effort = 0.8, steering = 0) {
+    power = damp(power, effort, 2.1, dt)
+    keel.value = damp(keel.value, steering, 2.9, dt)
+    // A faster power stroke followed by a longer, quieter recovery.
+    phase.value += dt * rate * (1 + 0.19 * cos(phase.value - 0.9))
+    const a = phase.value
+    const sweep = 0.023 * sin(0.53 * a) - 0.115 * keel.value
+    bend(1, 0.235, 0.03, power * 0.04 * sin(a), sweep * 0.52)
+    bend(2, -1.235, -0.14, power * 0.115 * sin(a - 0.57), sweep)
+    bend(3, -2.705, -0.17, power * 0.21 * sin(a - 1.16), sweep * 0.82)
+    bend(4, -4.175, 0.06, power * 0.16 * sin(a - 1.82), sweep * 0.46)
+    // Both lobes share a hinge. Let the blade trail the tail stock
+    // through the reversal instead of flapping like a second pair of fins.
+    bend(5, -4.77, 0.16, -power * (0.43 * cos(a - 0.83) + 0.39 * sin(a - 1.23)), 0)
+  }
+  swim(0, 0)
+  return { uniforms: { phase, keel, spine: uniform(bones) }, swim }
+}
 
 const fragment = `
   ${atmos}
@@ -96,8 +163,8 @@ function bodyGeometry() {
   const geom = grid(52, 90, (u, v) => {
     const a = TAU * u,
       s = 0.5 - 0.5 * cos(v * PI)
-    const r = Math.max(0, sample(radius, s)) * (0.97 + 0.035 * sin(s * PI))
-    let x = -4.98 + 10.1 * s - 0.15 * smooth(0.92, 1, s) + 0.066 * cos(a) * r
+    const r = Math.max(0, sample(radius, s)) * (0.97 + 0.035 * sin(s * PI)) * smooth(0, 0.016, s)
+    const x = -4.98 + 10.1 * s - 0.15 * smooth(0.92, 1, s) + 0.066 * cos(a) * r
     const c = sample(centerY, s)
     const z = sin(a) * r * (0.91 + 0.2 * s)
     const y = c + cos(a) * r * (1 - 0.036 * sin(2 * a))
@@ -113,17 +180,19 @@ function bodyGeometry() {
 function makeWhale(scene, u, scale, phase, large = true, spirit = 0) {
   const root = group(scene)
   root.scale.setScalar(scale)
-  const ph = uniform(phase)
-  function mat(src, extra = '') {
+  const { uniforms, swim } = swimmer(phase)
+  function mat(src, extra = back) {
     return new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
-      uniforms: { ...u, phase: ph, spirit: uniform(spirit) },
+      uniforms: { ...u, ...uniforms, spirit: uniform(spirit) },
       vertexShader: vertex.replace(/\s*EXTRA/, extra),
       fragmentShader: fragment.replace('PART', src),
     })
   }
   const hide = mat(skin),
-    plume = mat(fin)
+    plume = mat(fin),
+    flippers = mat(fin, shoulder),
+    flukes = mat(fin, tail)
   mesh(root, bodyGeometry(), hide)
   for (const s of [-1, 1]) {
     const pec = grid(10, 28, (u, v) => {
@@ -133,7 +202,7 @@ function makeWhale(scene, u, scale, phase, large = true, spirit = 0) {
       const z = s * (0.72 + v * 2.86 + 0.16 * sin(PI * v))
       return [x, y, z]
     })
-    mesh(root, pec, plume)
+    mesh(root, pec, flippers)
     const fluke = grid(18, 24, (u, v) => {
       const chord = sample([0.62, 1.09, 1.21, 0.94, 0.55, 0.28, 0.001], v)
       const x = -4.77 - 1.65 * v + chord * (u - 0.51) + 0.28 * sin(PI * v)
@@ -141,7 +210,7 @@ function makeWhale(scene, u, scale, phase, large = true, spirit = 0) {
       const y = 0.139 + v * 0.36 + 0.156 * sin(v * PI) + 0.14 * sin(u * PI)
       return [x, y, z]
     })
-    mesh(root, fluke, plume)
+    mesh(root, fluke, flukes)
   }
   const dorsal = grid(10, 16, (u, v) => {
     const chord = sample([1.46, 1.12, 0.61, 0.36, 0.008], v)
@@ -157,8 +226,8 @@ function makeWhale(scene, u, scale, phase, large = true, spirit = 0) {
       `glow=1.-smoothstep(.42,1.,vUv.y);col=mix(col,vec3(.25,.52,.82),.4);`,
       `
       float v=uv.y;
-      p.y+=v*(.49*sin(phase*1.48-11.*v+position.z)+.22*sin(phase*.92+v*8.));
-      p.z+=v*.49*sin(phase*.69-v*9.22);`,
+      p.y+=v*(.34*sin(phase*1.26-8.*v+position.z)+.17*sin(phase*.92-4.*v));
+      p.z+=v*(.36*sin(phase*.69-v*6.22)+keel*v*1.73);`,
     )
     for (let j = 0; j < 4; j++) {
       const s = j % 2 === 0 ? 1 : -1
@@ -171,13 +240,77 @@ function makeWhale(scene, u, scale, phase, large = true, spirit = 0) {
           0.49 * Math.pow(v, 0.5) +
           0.33 * sin(8 * v + j * 0.51) +
           (u - 0.5) * (0.058 - 0.035 * v)
-        return [x, y, s * (0.88 + j * 0.08 + 1.23 * v)]
+        return [x, y, s * (0.78 + j * 0.045 + 1.43 * v)]
       })
       mesh(root, ribbon, silk)
     }
   }
-  return { root, phase: ph }
+  return { root, swim }
 }
+
+// The guide steers towards a moving point on a wide ellipse. It can
+// overtake the traveler, coast past a stop and bank into the next turn.
+export function guideWhale(whale, origin, destination, leaving) {
+  const dir = Math.atan2(origin.x - destination.x, origin.z - destination.z)
+  const right = cos(dir),
+    back = sin(dir)
+  const w = whale.root,
+    p = w.position
+  let speed = 5.2,
+    climb = 0,
+    heading = dir + 0.55,
+    bank = 0,
+    pitch = 0
+  let entered = false
+  return (dt, age, hero, call, narrow) => {
+    const away = leaving ? smooth(2.9, 6.6, age) : 0
+    const arc = age * 0.34 + 0.85
+    const side = (-11 - 7.4 * cos(arc)) * (1 - 0.56 * narrow)
+    const ahead = 35 + 5 * sin(arc) - call * 6 + 4 * narrow
+    const x = hero.x + right * side - back * ahead
+    const z = hero.z - back * side - right * ahead
+    const y = hero.y + 5.2 + 1.4 * smooth(1, 4, age) + 1.18 * sin(age * 0.69) - call * 3.4
+    if (!entered) {
+      p.set(x - 3.5 * right, y, z + 3.5 * back)
+      p.y = Math.max(p.y, height(p.x, p.z) + 6, bridgeHeight(p.x, p.z, 10) + 7)
+      entered = true
+    }
+    const dx = x - p.x,
+      dz = z - p.z
+    const distance = Math.hypot(dx, dz)
+    const bearing = distance > 0.2 ? Math.atan2(-dz, dx) : heading
+    // In the third crossing the whale turns out of formation and keeps
+    // swimming on its own course, even if the player doubles back.
+    const exit = dir + PI + 0.32 * smooth(6, 13, age)
+    const error = turn(heading, bearing + turn(bearing, exit) * away)
+    const yawRate = clamp(error * 2.35, -0.92, 0.92)
+    heading += yawRate * dt
+    const pace = clamp(distance * 1.55, 2.7, 23) * (0.42 + 0.58 * Math.max(0, cos(error)))
+    const targetSpeed = mix(pace, 9.4, away)
+    speed = damp(speed, targetSpeed, 1.85, dt)
+    const ux = cos(heading),
+      uz = -sin(heading)
+    p.x += ux * speed * dt
+    p.z += uz * speed * dt
+    const ridge = height(p.x + ux * 13, p.z + uz * 13)
+    const clearance = Math.max(
+      height(p.x, p.z) + 5.8,
+      ridge + 5.1,
+      bridgeHeight(p.x, p.z, 12) + 6.5,
+      bridgeHeight(p.x + ux * 14, p.z + uz * 14, 11) + 7,
+    )
+    const altitude = Math.max(clearance, mix(y, 38 + 4 * sin(age * 0.45), away))
+    climb = damp(climb, clamp((altitude - p.y) * 2.1, -8, 10.4), 3.5, dt)
+    p.y = Math.max(height(p.x, p.z) + 4, p.y + climb * dt)
+    bank = damp(bank, -0.32 * yawRate + 0.057 * sin(0.73 * age), 2.6, dt)
+    pitch = damp(pitch, clamp(Math.atan2(climb, speed) * 0.54, -0.29, 0.32), 2.8, dt)
+    w.rotation.set(bank, heading, pitch, 'YZX')
+    w.scale.setScalar(2.4 - 0.36 * away)
+    const effort = 0.58 + 0.42 * clamp(speed / 17) + 0.15 * clamp((targetSpeed - speed) / 7)
+    whale.swim(dt, 0.91 + 0.046 * speed, effort, yawRate)
+  }
+}
+
 export function whales(scene, u) {
   const whale = makeWhale(scene, u, 5.13, 0)
   const calf = makeWhale(scene, u, 2.85, 3.7, false)
@@ -224,20 +357,26 @@ export function whales(scene, u) {
     w.rotation.x = 0.32 * sin(t * 2.17)
     together += dt
     w.scale.setScalar(0.156 * smooth(0, 0.84, together))
-    friend.phase.value = t * 2.7
+    friend.swim(dt, 2.7)
     light.material.uniforms.power.value = 0.32 + roll
     sparks.material.uniforms.power.value = 1.1 + roll
   }
-  let flight = 0
+  let flight = 0,
+    course = 0
+  const center = vec()
+  function reset(pos) {
+    flight = course = 0
+    center.copy(pos)
+  }
   function update(dt, t, p, progress, title, ending = 0, narrow = 0) {
     if (title < 0.9) flight += dt
     else flight = 0
     const a = t * 0.271
     const k = flight
     const w = whale.root
-    whale.phase.value = t * 0.74
-    calf.phase.value = t * 0.92 + 2.69
-    distant.phase.value = t * 0.59
+    whale.swim(dt, 1.03 - 0.19 * title, 0.82 - 0.23 * title)
+    calf.swim(dt, 1.38, 0.94)
+    distant.swim(dt, 0.87)
     const dir = k * 0.058
     const travel = smooth(0, 15, k)
     const bend = p.z * 0.83
@@ -245,31 +384,48 @@ export function whales(scene, u) {
     w.scale.setScalar(5.13 * widthScale)
     calf.root.scale.setScalar(2.85 * widthScale)
     const sea = u.uSea.value
+    if (sea) {
+      // A distant pod should not jump sideways with each change of input.
+      // Carry the centre of its orbit along slowly and face its tangent.
+      center.lerp(p, 1 - Math.exp(-0.47 * dt))
+      const vx = (p.x - center.x) * 0.47 + 4.99 * cos(dir - 0.19) * widthScale
+      const vz = (p.z - center.z) * 0.47 - 2.2 * sin(dir - 0.19)
+      course += clamp(turn(course, Math.atan2(-vz, vx)) * 1.36, -0.52, 0.52) * dt
+    }
     const xx = sea
-      ? p.x + (-60 + 86 * sin(dir - 0.19)) * widthScale
+      ? center.x + (-60 + 86 * sin(dir - 0.19)) * widthScale
       : -59 + 43.8 * narrow + sin(t * 0.18) * 3.8 + 131 * sin(dir) * smooth(0, 7, k)
     const yy = sea
-      ? (sea === 2 ? 53 : 37) + 7 * sin(k * 0.117) + p.y * 0.41
+      ? (sea === 2 ? 53 : 37) + 7 * sin(k * 0.117) + center.y * 0.41
       : 48 -
         4.45 * narrow -
         4.1 * narrow * (1 - narrow) +
         sin(a) * 2.8 +
         travel * (18 + 16 * sin(k * 0.12))
     const zz = sea
-      ? p.z - 154 + 14 * sin(dir)
+      ? center.z - 188 + 38 * cos(dir - 0.19)
       : -143 - 18 * travel + travel * bend + 24 * sin(dir) * travel
     w.position.set(xx, yy, zz)
-    w.rotation.order = 'YXZ'
+    w.rotation.order = 'YZX'
     w.rotation.set(
       -0.043 + 0.155 * cos(t * 0.43),
-      -0.074 - 0.084 * sin(a) + travel * dir,
+      sea ? course : -0.074 - 0.084 * sin(a) + travel * dir,
       0.096 + 0.066 * sin(a + 0.5),
     )
     const c = calf.root
-    c.position.set(xx - 40 * widthScale, yy - 16 + 4 * narrow + cos(a) * 3.66, zz - 59)
-    c.rotation.set(-0.29 + 0.25 * cos(a), -0.146 + travel * dir, 0.108 + 0.085 * cos(a))
+    c.position.set(
+      xx - (40 + 4 * sin(a)) * widthScale,
+      yy - 16 + 4 * narrow + cos(a) * 3.66,
+      zz - 59 + 5 * cos(a),
+    )
+    c.rotation.set(
+      -0.29 + 0.25 * cos(a),
+      sea ? course - 0.18 * cos(a) : -0.146 + travel * dir,
+      0.108 + 0.085 * cos(a),
+      'YZX',
+    )
     const d = distant.root
-    d.position.set(163 + 36 * sin(a * 0.36), 59 + 9 * cos(a * 0.66), p.z - 316)
+    d.position.set(163 + 36 * sin(a * 0.36), 59 + 9 * cos(a * 0.66), (sea ? center.z : p.z) - 316)
     d.rotation.set(-0.19 + 0.34 * sin(a), PI - 0.23, -0.11 + 0.12 * sin(a * 0.9))
     // As the last tower answers, a second pod rises from below the ridge
     // into formation on both sides of the glider.
@@ -282,7 +438,7 @@ export function whales(scene, u) {
       far = escorts[2].root
     for (const [i, q] of escorts.entries()) {
       q.root.visible = s > 0.87
-      q.phase.value = t * 0.81 + i * 2.4
+      if (q.root.visible) q.swim(dt, 1.08 + i * 0.09)
     }
     if (ending > 0) {
       near.scale.setScalar(3.58 * side)
@@ -310,5 +466,5 @@ export function whales(scene, u) {
     }
     return w.position
   }
-  return { update, follow, whale, calf, distant, friend }
+  return { update, reset, follow, whale, calf, distant, friend }
 }

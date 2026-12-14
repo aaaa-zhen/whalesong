@@ -21,7 +21,30 @@
   font: 500 13px/1.4 var(--serif);
   letter-spacing: .22em;
   color: #fff8dd;
-  text-shadow: 0 1px 6px #1b112e;
+  text-shadow: 0 1px 4px #1b112e, 0 1px 12px #1b112e;
+}
+#menu,
+#atlas {
+  z-index: 8;
+}
+#menu .goal span {
+  margin-right: 1em;
+}
+#start {
+  min-height: max(42px, 2.75em);
+}
+#tide-entry {
+  margin-top: 0;
+  min-height: 38px;
+}
+@media (orientation: portrait) {
+  .invitation {
+    bottom: max(7%, calc(44px + env(safe-area-inset-bottom, 0px)));
+  }
+}
+body.mapping #tools,
+body.silent #tools {
+  visibility: hidden;
 }
 #map-list {
   grid-template-columns: repeat(2,minmax(0,1fr));
@@ -56,7 +79,8 @@
   background-image: linear-gradient(125deg,#72dace1a,transparent);
 }
 #atlas .map-sheet {
-  max-height: 88dvh;
+  max-width: calc(100vw - var(--x) - var(--r));
+  max-height: min(90dvh, calc(100dvh - var(--y) - var(--bottom)));
   padding: 26px min(5vw,29px) 16px;
 }
 #atlas .map-sheet h2 {
@@ -66,6 +90,20 @@
 #atlas .map-sheet p {
   margin-top: 12px;
   line-height: 1.7;
+}
+#menu-title,
+#atlas .map-sheet #map-title {
+  width: fit-content;
+  margin-inline: auto;
+}
+#atlas .map-sheet p {
+  text-wrap: balance;
+}
+@media (pointer: coarse) {
+  .circle {
+    min-width: 40px;
+    min-height: 40px;
+  }
 }
 #ending {
   background: #0a0c15;
@@ -94,16 +132,28 @@ body[data-scene=play] #hud .hint {
   line-height: 1.6;
   letter-spacing: .09em;
   font-family: var(--serif);
+  background: linear-gradient(90deg, transparent, #211328a8 15%, #211328a8 85%, transparent);
+}
+#hud .chapter {
+  text-shadow: 0 1px 4px #29182b, 0 1px 15px #301534da;
 }
 #hud .chapter p {
   letter-spacing: .1em;
 }
 body[data-chapter="1"] #world,
 body[data-chapter="12"] #world {
-  filter: saturate(.44) brightness(1.12);
+  filter: saturate(.68);
 }
 body[data-chapter="10"] #world {
   filter: saturate(.56);
+}
+body[data-chapter="1"] #tools .circle,
+body[data-chapter="1"] #stick,
+body[data-chapter="1"] #pad button:not(.pressed),
+body[data-chapter="12"] #tools .circle,
+body[data-chapter="12"] #stick,
+body[data-chapter="12"] #pad button:not(.pressed) {
+  background: #261d2c69;
 }
 #world {
   transition: filter 1.8s;
@@ -115,7 +165,7 @@ body[data-chapter="10"] #folio,
 body[data-chapter="12"] #folio {
   display: none;
 }
-@media (max-height:510px) {
+@media (max-height:510px) and (min-width: 520px) {
   #atlas .map-sheet {
     width: min(740px,94vw);
     padding-top: 15px;
@@ -137,10 +187,14 @@ body[data-chapter="12"] #folio {
     top: 12%;
   }
   #folio {
-    top: 14px;
+    top: var(--y);
   }
 }
 @media (max-width:530px) {
+  #menu .goal span {
+    display: block;
+    margin-right: 0;
+  }
   #map-list button {
     gap: 3px;
     padding: 7px 4px;
@@ -152,13 +206,66 @@ body[data-chapter="12"] #folio {
     min-width: 23px;
     font-size: 10px;
   }
-  body[data-scene=play] #hud .hint {
-    bottom: 24%;
-    max-width: 90vw;
-    padding-inline: 1em;
-  }
   #folio {
-    left: 14px;
+    left: var(--x);
+  }
+  #start {
+    gap: .68em;
+    font-size: clamp(15px, 4.6vw, 18px);
+  }
+  #start i {
+    width: 9vw;
+  }
+}
+@media (max-width: 365px) {
+  #tide-entry {
+    padding: 0 4px;
+    font-size: 12px;
+    gap: .32em;
+    letter-spacing: .04em;
+  }
+  .titleblock {
+    top: max(10%, calc(56px + env(safe-area-inset-top, 0px)));
+  }
+  #menu-title {
+    font-size: 22px;
+    letter-spacing: .22em;
+    padding-left: .22em;
+  }
+}
+@media (max-width: 519px) and (max-height: 565px) {
+  .dialog {
+    padding: 14px 16px 8px;
+  }
+  .dialog .smalltitle,
+  .dialog .rule {
+    display: none;
+  }
+  #menu .goal {
+    font-size: 13px;
+    margin-bottom: 10px;
+    line-height: 1.55;
+  }
+  .bindings.touch {
+    row-gap: 7px;
+  }
+  .settings {
+    margin-top: 10px;
+    padding-top: 8px;
+  }
+  .dialog .start {
+    min-height: 42px;
+    margin-top: 3px;
+  }
+  .note {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  }
+}
+@media (max-width: 530px), (max-aspect-ratio: 1/1) {
+  body[data-scene=play] #hud .hint {
+    bottom: calc(5px + env(safe-area-inset-bottom, 0px));
+    max-width: 96vw;
+    padding: .45em 1em;
   }
 }
 #folio,
@@ -172,12 +279,13 @@ body[data-chapter="12"] #folio {
 body.quiet #folio,
 body.quiet #hud #pad .center,
 body.quiet #hud #pad .jump,
-body.quiet #stick:not(.down) {
+body.quiet:not([data-chapter="10"]):not([data-chapter="11"]) #stick:not(.down) {
   opacity: 0;
   pointer-events: none!important;
 }
 body.quiet #tools,
-body.quiet #pad .sing {
+body.quiet #pad .sing,
+body.quiet #stick:not(.down) {
   opacity: .41;
 }
 body.quiet #tools:hover {
@@ -198,11 +306,4 @@ body.ended .after {
   to {
     opacity: 1;
   }
-}
-body[data-chapter='1'] #pad .jump,
-body[data-chapter='9'] #pad .jump,
-body[data-chapter='10'] #pad .jump,
-body[data-chapter='11'] #pad .jump,
-body[data-chapter='12'] #pad .jump {
-  visibility: hidden;
 }

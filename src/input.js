@@ -6,11 +6,10 @@ export class Input {
     this.hold = false
     this.x = 0
     this.y = 0
-    this.touching = new Set()
+    this.buttons = new Map()
     this.look = null
     this.stick = null
     this.action = action
-    this.orbit = orbit
     this.orbit = orbit
     const keymap = {
       Space: 'jump',
@@ -94,16 +93,18 @@ export class Input {
       canvas.addEventListener(name, end)
     for (const button of document.querySelectorAll('[data-touch]')) {
       button.addEventListener('pointerdown', (e) => {
+        e.preventDefault()
         button.setPointerCapture(e.pointerId)
-        const fn = button.dataset.touch
-        if (fn === 'jump') this.touching.add(e.pointerId)
-        action(fn)
+        this.buttons.set(e.pointerId, button)
         button.classList.add('pressed')
+        action(button.dataset.touch)
       })
-      button.addEventListener('lostpointercapture', (e) => {
-        button.classList.remove('pressed')
-        this.touching.delete(e.pointerId)
-      })
+      const release = (e) => {
+        this.buttons.delete(e.pointerId)
+        if (![...this.buttons.values()].includes(button)) button.classList.remove('pressed')
+      }
+      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
+        button.addEventListener(name, release)
     }
   }
   resetStick() {
@@ -118,7 +119,8 @@ export class Input {
   }
   clear() {
     this.keys.clear()
-    this.touching.clear()
+    for (const button of this.buttons.values()) button.classList.remove('pressed')
+    this.buttons.clear()
     this.look = null
     this.resetStick()
     this.x = this.y = 0
@@ -128,7 +130,8 @@ export class Input {
     const pressed = (...codes) => (codes.some((k) => this.keys.has(k)) ? 1 : 0)
     this.x = pressed('KeyD', 'ArrowRight') - pressed('KeyA', 'ArrowLeft') + this.joyX
     this.y = pressed('KeyW', 'ArrowUp') - pressed('KeyS', 'ArrowDown') + this.joyY
-    this.hold = this.touching.size > 0 || this.keys.has('Space')
+    this.hold = this.keys.has('Space')
+    for (const button of this.buttons.values()) if (button.dataset.touch === 'jump') this.hold = true
     if (this.keys.has('KeyQ')) this.orbit(-dt * 1.78, 0)
   }
 }

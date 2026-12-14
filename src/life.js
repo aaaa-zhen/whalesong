@@ -1,11 +1,11 @@
 import * as THREE from 'three'
 import { swifts } from './flock.js'
-import { whales } from './whales.js'
+import { guideWhale, whales } from './whales.js'
 import { traveler } from './traveler.js'
 import { Sound } from './audio.js'
 import { Input } from './input.js'
 import { Follow, Motion } from './motion.js'
-import { fullscreen, get, retrieve, store, UI } from './ui.js'
+import { fullscreen, get, retrieve, store, touch, UI } from './ui.js'
 import { clamp, cos, damp, dist, mix, sin, smooth, turn, vec } from './math.js'
 import { lightRig, shadowPass } from './light.js'
 import { lens } from './lens.js'
@@ -114,6 +114,7 @@ function createGame() {
     renderer.setSize(innerWidth, innerHeight, false)
     u.uViewport.value.set(canvas.width, canvas.height)
     glass.resize(canvas.width, canvas.height, tier < 2 ? 4 : 0)
+    if (ui.clean && touch()) ui.toggleHUD()
     if (ui.menuOpen || ui.mapOpen) draw()
   }
   const names = [
@@ -132,11 +133,9 @@ function createGame() {
     '鲸歌',
   ]
   const number = '· I II III IV V VI VII VIII IX X XI XII'.split(' ')
-  const touch = matchMedia('(pointer:coarse),(max-width:720px)').matches
-  const voice = touch ? '轻点星芒' : '按 E', fly = touch ? '长按羽翼' : '长按空格'
   const prompts = [
     '',
-    '向风塔走去，在光环下唱一声',
+    '飞向风塔，在光环旁唱一声',
     '跟着鲸影，去往断桥另一端',
     '迎着风，飞过最后一座塔',
     '向花苞鸣唱，等一声回答',
@@ -169,11 +168,13 @@ function createGame() {
   scene.add(dust)
   const notes = [69, 74, 76, 78, 74, 71]
   // Only the notes are bookmarked, never microphone data.
-  let refrain = [], guardian = 0, answering = false
+  let refrain = [], guardian = 0, guide = null, glance = 0, glanceYaw = 0, answering = false
   const key = 'book', saved = retrieve(key)
   let n = 0, p = 0, s = 0, age = 0, biome = -1, v = null, transition = null, notice = '', until = 0
   let memory = saved && Number.isInteger(saved.n) && saved.n >= 1 && saved.n <= 12 ? saved : null
   const total = [0, 0, 0, 0, 5, 8, 3, 4, 2, 2, 1, 1, 1]
+  // Interaction, on-screen prompts and the compass share one radius.
+  const reach = [0, 13, 13, 13, 12.5, 7, 3.25, 3.25, 3.8, 4, 3.5, 2, 5]
   const pt = (x, z) => vec(x, 0, z)
   const stops = {
     6: [pt(-2, -11), pt(-2.88, -15.12), pt(-.56, -22)],
@@ -186,15 +187,20 @@ function createGame() {
   }
   const film = () => n === 12 && p > 0
   const sitting = () => n === 6 && p === 3 || n === 7 && p === 4 || n === 10 && p === 1 || film()
+  const canJump = () => n >= 1 && n <= 8 && !sitting() && !(n === 8 && p === 2)
   const goal = () => !n ? null : n < 4 ? towers[n - 1] : v ? v.target : stops[n][p]
   const hint = (line, duration = 2.5) => {
     notice = line
     until = state.t + duration
   }
   function checkpoint() {
-    if (!n || !isPlaying() || transition) return
-    const phase = n === 12 ? 0 : n === 8 ? Math.min(1, p) : p
-    memory = { n, p: phase, x: pos.x, z: pos.z, refrain }
+    if (!n || !isPlaying()) return
+    // During a fade resume at the next entrance, not at the last autosave
+    // before the tower answered. The two chapters have different spawns.
+    memory = transition
+      ? { n: n + 1, p: 0, refrain }
+      : { n, p: n === 12 ? 0 : p, x: pos.x, z: pos.z, refrain }
+    if (!transition && player.canSoar && (player.sailing || player.grounded)) memory.y = pos.y
     store(key, memory)
     lastSave = state.t
   }
@@ -214,10 +220,17 @@ function createGame() {
     sound.pause(on)
     if (on) {
       checkpoint()
-      get('.goal').textContent = n
-        ? number[n] + '　' + names[n] + '　' + (guidance(true) || prompts[n])
-        : '靠近光点再鸣唱。用罗盘找回方向。'
+      const objective = get('.goal')
+      if (n) {
+        const chapter = document.createElement('span')
+        chapter.textContent = number[n] + '　' + names[n]
+        objective.replaceChildren(chapter, guidance(true) || prompts[n])
+      } else objective.textContent = '靠近光点再鸣唱。用罗盘找回方向。'
       get('#restart').textContent = '重走本章'
+      for (const label of document.querySelectorAll('.flight-label')) {
+        label.textContent = !n || player.canSoar ? '跳跃 · 飞行' : '跳跃 · 滑翔'
+        label.hidden = label.nextElementSibling.hidden = !!n && !canJump()
+      }
     }
   }
   function map(on) {
@@ -249,17 +262,18 @@ function createGame() {
       follow.pitch = follow.pitchGoal
     }
   }
+  function season() {
+    state.day = [.92, .1, 1.7, 3.2, 3.7][p]
+    sound.region([0, 1, 0, 2, 2][p])
+  }
   function start(chapter, load = null) {
     input.clear()
     trails.clear()
     sound.pause(false)
     sound.start()
-    if (load) {
-      refrain = Array.isArray(load.refrain)
-        ? load.refrain.filter((x) => notes.includes(x)).slice(0, 3)
-        : []
-    } else if (!transition) refrain = []
-    guardian = 0
+    const melody = load?.refrain ?? (chapter > 4 ? memory?.refrain : null)
+    refrain = Array.isArray(melody) ? melody.filter((x) => notes.includes(x)).slice(0, 3) : []
+    guardian = glance = glanceYaw = 0
     answering = false
     player.gaze = 0
     dust.visible = false
@@ -268,6 +282,7 @@ function createGame() {
     age = s = until = 0
     transition = null
     p = clamp(load?.p | 0, 0, total[n])
+    if (n === 8) p = Math.min(1, p)
     if (n === 12) p = 0
     veil.style.opacity = '0'
     document.body.classList.remove('silent')
@@ -289,7 +304,8 @@ function createGame() {
     state.stage = n < 4 ? n - 1 : 0
     state.age = 0
     state.day = [0, 4, .7, 2, 1, 1, .48, .92, 1.13, 1.69, 3.2, 3, 4][n]
-    sound.region(n < 4 || n === 12 ? -1 : n === 5 ? 1 : n >= 9 ? 2 : 0)
+    if (n === 7) season()
+    else sound.region(n < 4 || n === 12 ? -1 : n === 5 ? 1 : n >= 9 ? 2 : 0)
     sound.whaleTime = n === 2 ? 1.5 : 18
     const spawn = n === 2 || n === 3
       ? towers[n - 2]
@@ -298,7 +314,8 @@ function createGame() {
       : pt(n === 9 || n === 11 ? -.61 : 0, 0)
     const good = load && Number.isFinite(load.x) && Math.abs(load.x) < 293 && Number.isFinite(load.z) &&
       load.z >= -744 && load.z <= 102
-    player.reset(good ? load.x : spawn.x, good ? load.z : spawn.z, 0)
+    const entry = sitting() ? stops[n][p - 1] : good ? load : spawn
+    player.reset(entry.x, entry.z, 0)
     player.sit = 0
     player.look = 0
     player.ageing = n >= 9 ? (n === 9 ? .55 : .97) : 0
@@ -306,8 +323,16 @@ function createGame() {
     hero.visible(true)
     hero.root.scale.setScalar(n === 1 ? .68 : n === 2 ? .84 : 1)
     v?.choose(pos)
-    player.canSoar = n === 5
+    player.canSoar = n <= 3 || n === 5
+    if (n <= 3) {
+      player.flightTower = goal()
+      player.flightHeight = [0, 12, 15, 18][n]
+      player.flightSpeed = [0, 12, 16, 18][n]
+    }
     player.flightGate = n === 5 ? v.target : null
+    if (good && player.canSoar) player.restoreHeight(load.y)
+    pods.reset(pos)
+    guide = n === 2 || n === 3 ? guideWhale(pods.whale, pos, goal(), n === 3) : null
     follow.manual =
       follow.tower =
       follow.zoom =
@@ -327,10 +352,14 @@ function createGame() {
     get('#folio').textContent = number[n] + '　' + names[n]
     get('#number').textContent = number[n]
     ui.area.textContent = names[n]
-    get('#intent').textContent = prompts[n]
+    get('#intent').textContent = n === 1
+      ? touch() ? '长按羽翼，左侧上滑前进' : '按住空格和 W，飞向风塔'
+      : prompts[n]
     ui.areaUntil = state.t + 3.55
     ui.chapter.classList.add('show')
     get('.center').setAttribute('aria-label', '朝向前路')
+    get('.jump').hidden = !canJump()
+    get('.jump').setAttribute('aria-label', player.canSoar ? '轻点跳跃，长按飞行' : '轻点跳跃，长按滑翔')
     if (n !== 10 && n !== 12) echo.ping(pos, goal(), n === 5)
     else echo.ping(pos, null)
     if (n < 9) sound.effect('start', player)
@@ -338,10 +367,13 @@ function createGame() {
     if (v?.complete || n === 11 && p === 1 || n === 9 && p === 2) next(1)
   }
   function next(wait = 1.4) {
-    if (!transition) transition = { age: 0, wait }
+    if (transition) return
+    transition = { age: 0, wait }
+    checkpoint()
   }
   function advance() {
     p++
+    get('.jump').hidden = !canJump()
     s = 0
     until = 0
     if (sitting()) {
@@ -374,7 +406,7 @@ function createGame() {
     trails.event(name, player, state.t)
     if (name !== 'sing') return
     const q = goal(), d = q ? dist(pos, q) : Infinity
-    echo.ping(pos, q, n === 5)
+    echo.ping(pos, q, n === 5 || (n <= 3 && player.sailing))
     if (n >= 4 && n <= 9 && (n !== 4 || p > 0 || d < 14)) {
       const response = notes[(sound.songNote + 5) % 6]
       if (n === 4 && refrain.length < 3) refrain.push(response)
@@ -387,12 +419,14 @@ function createGame() {
     }
     if (transition) return
     if (n <= 3) {
-      if (d >= 13) {
+      if (d > reach[n]) {
         aim()
-        if (n === 2 && player.updraft < .5 && player.pos.y - height(pos.x, pos.z) < 5) {
-          player.launch(12)
-          player.updraft = 3.4
-          guardian = 2.85
+        if (n === 2 && guardian <= 0) {
+          if (player.updraft < .5 && pos.y - height(pos.x, pos.z) < 5) {
+            player.launch(12)
+            player.updraft = 3.4
+          }
+          guardian = 4.2
           sound.call(0, -.3, .093, .31)
         }
         return
@@ -403,26 +437,23 @@ function createGame() {
       state.age = 0
       player.launch(12)
       next(n === 3 ? 4 : 2)
-    } else if (n === 4 && d <= 12.5) mark()
+    } else if (n === 4 && d <= reach[n]) mark()
     else if (n === 5 || n === 4) aim()
     else if (n === 6 || n === 7) {
       if (sitting()) {
         if (s > 2.4) next(.75)
         return
       }
-      if (d > 3.25) {
+      if (d > reach[n]) {
         aim()
         return
       }
       advance()
-      if (n === 7) {
-        state.day = [.7, .1, 1.7, 3.2, 3.7][p]
-        sound.region([0, 1, 0, 2, 2][p])
-      }
+      if (n === 7) season()
       tone(62 + 2 * p)
       tone(69 + 2 * p, .26)
     } else if (n === 8 && p < 2) {
-      if (d > 3.8) {
+      if (d > reach[n]) {
         aim()
         return
       }
@@ -433,7 +464,7 @@ function createGame() {
         next(7.3)
       }
     } else if (n === 9) {
-      if (d > 4) {
+      if (d > reach[n]) {
         aim()
         return
       }
@@ -448,10 +479,10 @@ function createGame() {
         follow.manual = 0
       }
     } else if (n === 10) {
-      if (!p && d < 3.5) advance()
+      if (!p && d <= reach[n]) advance()
       else if (p && s > 4) hint('向前走，离开这里', 3.8)
       else if (!p) aim()
-    } else if (n === 12 && d < 5) advance()
+    } else if (n === 12 && d <= reach[n]) advance()
     else aim()
   }
   function mark() {
@@ -506,6 +537,7 @@ function createGame() {
     if (state.mode === 'title') {
       if (name === 'enter' || name === 'jump') {
         memory && !memory.finished ? start(memory.n, memory) : start(1)
+        if (code === 'Space' && canJump()) input.keys.add(code)
       }
       return true
     }
@@ -516,19 +548,22 @@ function createGame() {
     }
     if (film() || transition) return true
     if (name === 'sing') player.sing(state.t)
-    if (name === 'jump' && !sitting() && n > 1 && n < 9) player.jump()
+    if (name === 'jump' && canJump()) player.jump()
     if (name === 'center') aim()
     if (name === 'hide') ui.toggleHUD()
     return false
   }
   function guidance(always = false) {
-    const q = goal(), near = q && dist(q, pos) < (n < 5 ? 12.5 : n === 12 ? 5 : 3.2)
-    if (!always && (film() || transition)) return ''
+    const mobile = touch()
+    const voice = mobile ? '轻点星芒' : '按 E', fly = mobile ? '长按羽翼' : '长按空格'
+    const q = goal(), near = q && dist(q, pos) <= reach[n]
+    if (transition) return always ? '即将进入「' + names[n + 1] + '」' : ''
+    if (!always && (film() || glance > .18)) return ''
     if (!always && state.t < until) return notice
-    if (n === 10 && p) return always || s > 9 ? '向前走，离开这里' : ''
-    if (sitting()) return always || s > (n === 10 ? 8 : 5) ? voice + '，继续前行' : ''
+    if (n === 10 && p) return always || s > 7 ? (mobile ? '左侧上滑，起身离开' : '按 W 或 ↑，起身离开') : ''
+    if (sitting()) return always || s > 5 ? voice + '，继续前行' : ''
     if (n === 5) return always || age < 12 || s > 7 ? fly + '，向前穿过光环' : ''
-    if (n === 11) return always || age > 10 && pos.z > -8 ? '沿着桥走到尽头' : ''
+    if (n === 11) return always || age > 4 && pos.z > -8 ? '沿着桥走到尽头' : ''
     if (n === 9 && near && dist(pos, family.partner.pos) > 3.1) return '等一等身后的脚步'
     const captions = {
       4: '唤醒潮莲',
@@ -539,9 +574,16 @@ function createGame() {
       10: '坐一会儿',
       12: '唱最后一曲',
     }
-    if (near || always) return voice + '，' + (captions[n] || '唤醒风塔')
-    if (n === 1 && age < 12) return touch ? '左侧滑动行走　右侧转向' : 'WASD 行走　拖动转向'
-    if (n === 2 && age < 11) return voice + '唤鲸，' + fly + '滑翔'
+    if (near) return voice + '，' + (captions[n] || '唤醒风塔')
+    if (n === 1 && player.sailing && !always) {
+      if (input.hold && player.speed < .6) return mobile ? '按住羽翼，左侧上滑前进' : '按住空格，再按 W 前进'
+      if (age < 14) return input.hold ? '松开缓降，靠近风塔' + voice : fly + '，继续飞行'
+    }
+    if (n === 1 && (always || age < 14)) {
+      return (mobile ? '左侧移动，' : 'WASD 移动，') + fly + '起飞'
+    }
+    if (n === 2 && (always || age < 11)) return voice + '唤鲸，' + fly + '飞行'
+    if (always) return voice + '，' + (captions[n] || '唤醒风塔')
     if (n === 10 && age < 10 || n === 12 && age < 10) return ''
     if (n >= 6 && n < 9 && s > 3.6) return '走近光点，' + voice
     return age > 8 && state.t - player.lastSong > 8 && (age % 19) < 12 ? voice + '，让歌声指路' : ''
@@ -599,38 +641,30 @@ function createGame() {
       if (follow.manual <= 0) follow.targetYaw = damp(follow.targetYaw, -.64, 2, dt)
     } else player.look = damp(player.look, 0, 3, dt)
   }
-  function direct(dt, t) {
+  function direct(dt, t, narrow) {
     const w = pods.whale.root
-    if (n === 2 || n === 3) {
+    if (guide) {
       guardian = Math.max(0, guardian - dt)
-      const fade = n === 3 ? smooth(3.4, 11, age) : 0, near = sin(Math.PI * guardian / 2.85)
-      const dir = n === 2 ? .399 : -.602, right = cos(dir), back = sin(dir)
-      // In the third crossing it stops travelling with us; a gentle glance
-      // shows the increasing distance without reversing movement controls.
-      const across = -8 + sin(t * .47) * 3 - 14 * fade
-      const ahead = 29 - 9 * near - 36 * fade
-      const x = pos.x + right * across - back * ahead, z = pos.z - back * across - right * ahead
-      const last = vec(-83 + age * .42, height(-87, -337) + 11 + sin(age * .3) * 2, -328 - age * .5)
-      w.position.set(x, Math.max(height(x, z) + 5.2, pos.y + 8.2 + sin(t * .97) - 5 * near), z).lerp(
-        last,
-        fade,
-      )
-      w.scale.setScalar(2.4 - .48 * fade)
-      w.rotation.set(.09, 1.08 + dir - .46 * fade, .095 * cos(t))
+      guide(dt, age, pos, sin(Math.PI * guardian / 4.2) ** 2, narrow)
       if (n === 3) {
-        const glance = smooth(3.6, 5.8, age) * (1 - smooth(8.1, 10.8, age))
-        if (!follow.reduced && follow.manual <= 0 && Math.abs(input.x) < .28 && glance > 0) {
-          const look = vec().subVectors(w.position, pos)
-          look.y = 0
-          look.normalize()
-          const side = vec(look.z, 0, -look.x)
-          const at = pos.clone().addScaledVector(look, -9).addScaledVector(side, 4)
-          at.y = Math.max(height(at.x, at.z) + 2, pos.y + 3.3)
-          const focus = pos.clone().lerp(w.position, .18)
-          focus.y += 1.2
-          const target = new THREE.Matrix4().lookAt(at, focus, camera.up)
-          camera.position.lerp(at, glance)
-          camera.quaternion.slerp(new THREE.Quaternion().setFromRotationMatrix(target), glance)
+        const free = !follow.reduced && follow.manual <= 0 && Math.abs(input.x) < .28
+        const weight = smooth(3.2, 5.2, age) * (1 - smooth(7.1, 9.8, age))
+        glance = damp(glance, free ? weight : 0, 6, dt)
+        // Orbit instead of interpolating two camera positions through the
+        // player when the whale passes behind. Steering stays camera-independent.
+        const bearing = Math.atan2(pos.x - w.position.x, pos.z - w.position.z)
+        glanceYaw += turn(glanceYaw, bearing - follow.yaw) * (1 - Math.exp(-7 * dt))
+        if (glance > .001) {
+          const at = camera.position
+          const radius = mix(dist(at, pos), 10.4 + 2.4 * narrow, glance)
+          const yaw = follow.yaw + clamp(glanceYaw, -1.65, 1.65) * glance
+          at.x = pos.x + radius * sin(yaw)
+          at.z = pos.z + radius * cos(yaw)
+          at.y = Math.max(height(at.x, at.z) + .8, mix(at.y, pos.y + 3.35, glance))
+          const lift = clamp((w.position.y - pos.y) * .18, .2, 2.55)
+          const aimUp = Math.atan2(pos.y + 1.8 + lift - at.y, radius)
+          const r = camera.rotation
+          r.set(mix(r.x, aimUp, glance), yaw, r.z * (1 - glance), 'YXZ')
         }
         if (age > 5.45 && age - dt <= 5.45) sound.call(1, -.65, .071)
       }
@@ -666,6 +700,7 @@ function createGame() {
         sunbeam.position.y += 1.2
         return
       }
+      pods.whale.swim(dt, p === 1 ? 1.32 : 1.06, .84)
       if (p === 1) {
         const f = smooth(2.5, 7.5, s), h = smooth(2.5, 5.7, s)
         const a = smooth(0, 5, s)
@@ -685,7 +720,7 @@ function createGame() {
         dust.material.opacity = smooth(2.25, 3.1, s) * (1 - smooth(5.6, 7.2, s))
         w.position.set(pos.x, pos.y + 1 + f * 9, pos.z - 5 * f)
         w.scale.setScalar(.001 + f * 1.73)
-        w.rotation.set(0, .36, .08)
+        w.rotation.set(.08 * sin(s * .72), .25 + .39 * f, .06 + .15 * sin(f * Math.PI), 'YZX')
         if (s >= 4.65 && s - dt < 4.65) sound.call(0, .03, .16)
         veil.style.background = '#fff6de'
         veil.style.opacity = smooth(7, 8.6, s)
@@ -701,7 +736,7 @@ function createGame() {
         camera.lookAt(0, y + 2.28 + a * 2, -7 * a)
         w.scale.setScalar(1.78 + a * 1.24)
         w.position.set(-10 + 13 * a, y + 6.25 + 3.8 * a + .36 * sin(s * 1.6), -6 - 12 * a)
-        w.rotation.set(0, .27 + 1.25 * a, .05)
+        w.rotation.set(-.14 * sin(Math.PI * a), .27 + 1.25 * a, .08 + .07 * cos(s * .72), 'YZX')
         if (s > 3.12 && s - dt <= 3.12) {
           const heard = refrain.length ? refrain : [69, 74, 76]
           heard.forEach((note, i) => tone(note, i * .38 + (i === 2 ? .19 : 0), -.12, .093))
@@ -762,7 +797,7 @@ function createGame() {
     if (n === 1 || n === 12) {
       for (
         const k of ['cLit', 'cSand', 'cHalf', 'cShade', 'cHaze', 'cHorizon', 'cMid', 'cTop', 'cAmbient']
-      ) u[k].value.lerp(vec(1, .949, .812), .37)
+      ) u[k].value.lerp(vec(1, .949, .812), .18)
     }
     u.uHero.value.copy(pos)
     u.uGround.value = height(pos.x, pos.z)
@@ -785,13 +820,13 @@ function createGame() {
       sound.storyVolume = m
     }
     sound.update(dt, t, player, state.day, 0, 0, play)
-    pods.update(dt, t, pos, state.day, play ? 0 : 1, 0, narrow)
     pods.whale.root.visible = ![1, 8, 9, 10, 11, 12].includes(n)
     pods.calf.root.visible = pods.distant.root.visible = [0, 4, 5].includes(n)
+    if (pods.whale.root.visible && !guide) pods.update(dt, t, pos, state.day, play ? 0 : 1, 0, narrow)
     spark.visible = sunbeam.visible = false
     home(n, p, s, t, transition ? null : goal(), dt)
     family.update(dt, t, player, n, p, s)
-    if (play) direct(dt, t)
+    if (play) direct(dt, t, narrow)
     const quiet = sitting() && s > 2.3 || n === 8 && p === 2 || n === 11
     document.body.classList.toggle('quiet', quiet)
     player.gaze = n === 8 && p === 2 ? .34 : 0
@@ -804,8 +839,9 @@ function createGame() {
       if (ui.hint.textContent !== msg) ui.hint.textContent = msg
       ui.hint.classList.toggle('show', !!msg)
       if (
-        !transition && goal() && !(n === 3 && age > 3.6 && age < 11) && n !== 11 && n !== 12 && n !== 10
-      ) ui.point(player, camera, goal(), dist(pos, goal()), state.t - player.lastSong < 4)
+        !transition && goal() && glance < .18 && n !== 11 && n !== 12 && n !== 10
+      ) ui.point(player, camera, goal(), dist(pos, goal()), state.t - player.lastSong < 4,
+        n < 4 ? 10 : n === 5 ? 0 : 1, reach[n])
       else ui.tracker.style.opacity = 0
     }
   }
@@ -820,7 +856,7 @@ function createGame() {
     if (!ui.menuOpen && !ui.mapOpen) {
       update(dt)
       draw()
-    } else ui.syncAudio()
+    } else ui.update(player, camera)
   }
   function adapt(elapsed) {
     if (ui.menuOpen || ui.mapOpen || document.hidden) return
@@ -849,7 +885,7 @@ function createGame() {
     e.preventDefault()
     contextLost = true
     input.clear()
-    if (isPlaying()) menu(true)
+    if (isPlaying() && !ui.menuOpen && !ui.mapOpen) menu(true)
     sound.pause(true)
     loading.querySelector('p').textContent = '正在恢复画面。若长时间未恢复，请重新加载。'
     loading.querySelector('button').hidden = false
@@ -867,7 +903,7 @@ function createGame() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       input.clear()
-      if (isPlaying()) menu(true)
+      if (isPlaying() && !ui.menuOpen && !ui.mapOpen) menu(true)
       sound.pause(true)
     } else {
       last = performance.now()
