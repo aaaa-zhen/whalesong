@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises'
 import http from 'node:http'
-import { bundle } from './build.mjs'
 const port = Number(process.env.PORT || 5173)
 const host = process.env.HOST || '127.0.0.1'
 http
@@ -16,7 +15,7 @@ http
       return
     }
     try {
-      const page = await bundle(true, url.searchParams.has('silent'))
+      const page = await readFile('docs/index.html')
       res
         .writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
         .end(page)

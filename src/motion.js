@@ -74,6 +74,7 @@ export class Motion {
     this.updraft = Math.max(this.updraft - dt, 0)
     const targetSpeed = 8.1 + downhill * 5.7 - this.slide * downhill * 0.83 + Math.min(0, grade) * 2.25
     let maxSpeed = mix(targetSpeed, 14.6 + 7.3 * this.power, this.glide) + clamp(this.boost) * 4.1
+    maxSpeed = Math.min(this.speedLimit ?? Infinity, maxSpeed)
     // A saved game may restart on the cloud deck directly under a ring.
     // Give the updraft enough time to lift the player on the approach.
     if (this.flightGate && input.hold) {

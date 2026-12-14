@@ -1,3 +1,15 @@
+# 沙海鲸歌 · 一生
+
+这个分支收录独立的十二章故事版。用支持 WebGL 2 的浏览器打开 `docs/index.html`，从「开始旅程」出发。手机推荐横屏。进度在本机保存，「拾忆」可直接选章。
+
+- 用 Node.js、Deno 2（含 bundle）、curl 和 tar 运行 `npm run build`。初次构建会下载并校验锁定版本的 Three.js，构建结果包含配乐，可单文件运行。
+- `npm start` 提供最近一次构建的页面，修改源码后需重新构建。
+- 安装项目依赖和 Playwright 的 WebKit、Chromium 后运行 `npm test`。测试用独立页面加速跑通十二章，再用成品页面检查触控、暂停、继续和选章。
+
+下面保留六关原版的历史介绍。原版链接、构建流程和测试命令仅供参考。
+
+---
+
 # 沙海鲸歌 · Whalesong
 
 **[开始游戏](https://aaaa-zhen.github.io/whalesong/)** · **[进入新篇《潮汐彼岸》](https://aaaa-zhen.github.io/whalesong/?voyage=tides)** · [29 秒预告](https://github.com/aaaa-zhen/whalesong/releases/latest/download/whalesong-tides.mp4) · [下载离线版](https://github.com/aaaa-zhen/whalesong/releases/latest/download/whalesong.html)

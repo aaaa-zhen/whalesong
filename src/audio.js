@@ -256,7 +256,7 @@ export class Sound {
     if (!enabled) playback(false)
     const t = this.ctx.currentTime
     change(this.fx, effects, t)
-    change(this.score, music, t)
+    change(this.score, music * (this.storyVolume ?? 1), t)
     change(this.master, enabled ? 0.84 : 0, t)
   }
   pause(on) {

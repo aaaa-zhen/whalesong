@@ -21,15 +21,15 @@ const safeJSON = (text) => {
 }
 export function retrieve(key) {
   try {
-    return safeJSON(localStorage.getItem('whalesong.v1.' + key))
+    return safeJSON(localStorage.getItem('whalesong.lifetime.v1.' + key))
   } catch {
     return null
   }
 }
 export function store(key, object) {
   try {
-    if (object == null) localStorage.removeItem('whalesong.v1.' + key)
-    else localStorage.setItem('whalesong.v1.' + key, JSON.stringify(object))
+    if (object == null) localStorage.removeItem('whalesong.lifetime.v1.' + key)
+    else localStorage.setItem('whalesong.lifetime.v1.' + key, JSON.stringify(object))
   } catch {}
 }
 export function fullscreen() {
@@ -93,8 +93,7 @@ export class UI {
       })
     }
     get('#tide-entry').addEventListener('click', () => {
-      if (state.book.last >= 0 || state.tidalLink) act('map')
-      else act('voyage', firstUnfinished(state.book))
+      act('map')
     })
     if (!doc.requestFullscreen && !doc.webkitRequestFullscreen) get('#fullscreen').hidden = true
     function sync() {

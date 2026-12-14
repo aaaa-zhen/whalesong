@@ -19,20 +19,38 @@ import { paint, ell, band, spindle, loop, joinSeam } from './paint.js'
 import { height } from './dunes.js'
 
 const sqPositive = (x) => Math.max(0, x) ** 2
-function textile(isCape) {
+const dyes = {
+  tide: {
+    cape: ['#154659', '#227c86', '#12828b', '#0e4054'],
+    ribbon: ['#036471', '#4cdcca', '#2bb9b2', '#146379'],
+    ink: '#0e3848', braid: '#67cabb', glint: '#adfff0',
+    cloth: 0x09636a, knot: 0xf56a24, jewel: 0x33ffe9,
+  },
+  coral: {
+    cape: ['#702544', '#c63d4d', '#b43546', '#521933'],
+    ribbon: ['#8f2646', '#ff8c6b', '#ed554c', '#aa2846'],
+    ink: '#461733', braid: '#ffb189', glint: '#ffdbb8',
+    cloth: 0x972e40, knot: 0x156678, jewel: 0xffab60,
+  },
+  amber: {
+    cape: ['#8c4025', '#ec9b3f', '#cc6323', '#723227'],
+    ribbon: ['#b74a22', '#ffda76', '#ffab3d', '#c25824'],
+    ink: '#562945', braid: '#b3f1d8', glint: '#ffffb0',
+    cloth: 0xa75026, knot: 0x145769, jewel: 0x80ffeb,
+  },
+}
+function textile(isCape, dye) {
   const h = isCape ? 512 : 120,
     w = 1536
   return textureFromCanvas(w, h, (c) => {
     const gradient = c.createLinearGradient(0, 0, 0, h)
-    const colors = isCape
-      ? ['#154659', '#227c86', '#12828b', '#0e4054']
-      : ['#036471', '#4cdcca', '#2bb9b2', '#146379']
+    const colors = isCape ? dye.cape : dye.ribbon
     colors.forEach((k, i) => gradient.addColorStop(i / 3, k))
     c.fillStyle = gradient
     c.fillRect(0, 0, w, h)
     const gold = '#ffe799',
       bronze = '#d88638',
-      ink = '#0e3848',
+      ink = dye.ink,
       ivory = '#fff7ce'
     function line(color, weight, ...points) {
       c.beginPath()
@@ -61,7 +79,7 @@ function textile(isCape) {
         diamond(x, h - 51, 9, 8, ivory)
         diamond(x + 48, h - 76, 15, 23, bronze)
         diamond(x + 48, h - 76, 10, 18, gold)
-        line('#67cabb', 4, [x - 24, h - 144], [x, h - 118], [x + 24, h - 144])
+        line(dye.braid, 4, [x - 24, h - 144], [x, h - 118], [x + 24, h - 144])
       }
       for (let x = 0; x <= w; x += w / 2) {
         for (const s of [-1, 1]) {
@@ -96,7 +114,7 @@ function textile(isCape) {
           diamond(x, h / 2, 15, 16, ink)
         } else {
           diamond(x, h / 2, 11, 9, ivory)
-          line('#adfff0', 3, [x - 34, h / 2], [x + 34, h / 2])
+          line(dye.glint, 3, [x - 34, h / 2], [x + 34, h / 2])
         }
       }
     }
@@ -134,7 +152,7 @@ function headModel(parent, m) {
     for (let i = 0; i < 2; i++)
       ell(
         head,
-        m.red,
+        m.blushMark,
         side * (0.15 + i * 0.03),
         -0.056,
         -0.201 + i * 0.017,
@@ -239,7 +257,7 @@ function streamers(parent, anchor, mat) {
     normal = vec(),
     side = vec(),
     up = vec(0, 1, 0)
-  return (t, dt, run, yaw, fly, slide) => {
+  return (t, dt, run, yaw, fly, slide, size) => {
     anchor.getWorldPosition(attachment)
     const backX = sin(yaw),
       backZ = cos(yaw)
@@ -247,7 +265,7 @@ function streamers(parent, anchor, mat) {
       const { cloth, chain } = ribbons[b],
         attr = cloth.attributes.position
       const snap = chain[0].distanceToSquared(attachment) > 2.25
-      const length = b ? 1.87 : 2.62,
+      const length = (b ? 1.87 : 2.62) * size,
         segment = length / count
       const windX = -(0.97 - 0.54 * run) + backX * run * 1.51
       const windZ = 0.314 + backZ * (0.14 + run * 1.57)
@@ -284,9 +302,9 @@ function streamers(parent, anchor, mat) {
         normal.crossVectors(tangent, side).multiplyScalar(cos(twist)).addScaledVector(side, sin(twist))
         for (let j = 0; j <= cols; j++) {
           const f = j * 0.5 - 1,
-            w = (b ? 0.059 : 0.087) * (0.54 + 0.46 * smooth(0.0, 0.19, k))
-          const h = smooth(0.934, 1, k) * 0.091 * (Math.abs(f) - 1)
-          const curl = 0.018 * f * f
+            w = (b ? 0.059 : 0.087) * (0.54 + 0.46 * smooth(0.0, 0.19, k)) * size
+          const h = smooth(0.934, 1, k) * 0.091 * (Math.abs(f) - 1) * size
+          const curl = 0.018 * f * f * size
           attr.setXYZ(
             j * (count + 1) + i,
             pt.x + normal.x * w * f + tangent.x * h + side.x * curl,
@@ -301,23 +319,32 @@ function streamers(parent, anchor, mat) {
   }
 }
 
-export function traveler(scene, u) {
+export function traveler(scene, u, costume = 'tide') {
   const root = group(scene),
     body = group(root),
     torso = group(body)
   const dye = (c, o) => paint(u, c, { soft: 0.72, weather: 0.63, ...o })
+  const fabric = dyes[costume]
+  const weathering = { value: 0 }
+  const weave = (cape) => ({
+    text: textile(cape, fabric),
+    double: true,
+    uniformData: { weathering },
+    detail: 'col=mix(col,vec3(.67,.59,.52),weathering*.38);',
+  })
   const m = {
     fur: dye(0xffe8c7, { rim: 0.9, glow: 0.14 }),
     snow: dye(0xfff6da, { glow: 0.22, rim: 0.85 }),
     gold: dye(0xffba49, { shine: 0.8, rim: 0.6, glow: 0.22 }),
     shine: dye(0xffeed6, { glow: 1 }),
-    cloth: dye(0x09636a),
-    red: dye(0xf56a24, { glow: 0.1 }),
+    cloth: dye(fabric.cloth),
+    red: dye(fabric.knot, { glow: 0.1 }),
+    blushMark: dye(0xf56a24, { glow: 0.1 }),
     pants: dye(0x382643),
     ink: dye(0x100f26, { rim: 0.15 }),
     leather: dye(0x553334),
     blush: dye(0xe58363, { double: true }),
-    gem: dye(0x33ffe9, { glow: 0.77 }),
+    gem: dye(fabric.jewel, { glow: 0.77 }),
     ear: dye(0xffffff, {
       rim: 0.74,
       glow: 0.17,
@@ -325,10 +352,17 @@ export function traveler(scene, u) {
       col=mix(vec3(1.,.884,.711),vec3(.093,.146,.206),smoothstep(.698,.72,vUv.y+.022*cos(vUv.x*19.)));
       if(abs(vUv.y-.608+.01*cos(vUv.x*6.28))<.026)col=vec3(1.,.54,.13);`,
     }),
-    cape: dye(0xffffff, { text: textile(true), glow: 0.28, double: true }),
-    silk: dye(0xffffff, { text: textile(false), double: true, glow: 0.37, rim: 0.48 }),
+    cape: dye(0xffffff, { ...weave(true), glow: 0.28 }),
+    silk: dye(0xffffff, { ...weave(false), glow: 0.37, rim: 0.48 }),
   }
+  for (const cloth of [m.cape, m.silk])
+    cloth.fragmentShader = 'uniform float weathering;\n' + cloth.fragmentShader
   const { head, eyes, ears } = headModel(torso, m)
+  if (costume === 'amber') {
+    head.scale.setScalar(1.13)
+    head.position.y += 0.052
+    for (const ear of ears) ear.scale.y = 0.77
+  }
   ell(body, m.pants, 0, 0.54, 0, 0.21, 0.184, 0.149)
   ell(torso, m.cloth, 0, 0.78, 0, 0.21, 0.303, 0.155)
   const feet = [],
@@ -395,10 +429,20 @@ export function traveler(scene, u) {
   const pin = group(torso, -0.122, 1.062, 0.242)
   loop(pin, m.gold, 0, 0, 0, 0.049, 0.011)
   ell(pin, m.gem, 0, 0, 0, 0.035, 0.039, 0.021)
-  const fan = glider(body, u, m)
-  const flow = streamers(scene, pin, m.silk)
+  const fan = glider(body, u, costume)
+  // Streamer vertices already live in world space. Hide their independent
+  // container together with the body during the crossing and the final cut.
+  const ribbons = group(scene)
+  const flow = streamers(ribbons, pin, m.silk)
+  function visible(on) {
+    root.visible = ribbons.visible = on
+  }
   shadow(root)
   function animate(t, dt, p) {
+    const sit = clamp(p.sit || 0)
+    const aged = clamp(p.ageing || 0)
+    weathering.value = aged
+    m.fur.uniforms.base.value.set(1, 0.91 + 0.055 * aged, 0.78 + 0.155 * aged)
     const speed = p.speed || 0,
       run = clamp(speed / 6.7),
       fly = p.glide || 0,
@@ -413,18 +457,18 @@ export function traveler(scene, u) {
     root.rotation.y = yaw
     body.position.y =
       0.011 * idle - 0.057 * drive * cos(2 * stride) + 0.064 * air - (p.land || 0) * 0.113 - 0.077 * slide
-    torso.rotation.x = -0.154 * run - 0.223 * fly + 0.135 * call + idle * 0.014
+    torso.rotation.x = -0.154 * run - 0.223 * fly + 0.135 * call + idle * 0.014 - aged * 0.14
     torso.position.z = -torso.rotation.x * 0.532
     torso.rotation.z = sin(stride) * 0.064 * drive - (p.lean || 0) * 0.22
     torso.rotation.y = sin(stride) * 0.093 * drive + slide * 0.45
     head.rotation.set(
-      0.024 + 0.043 * sin(t * 1.72) - torso.rotation.x * 0.65 + 0.32 * call,
+      0.024 + 0.043 * sin(t * 1.72) - torso.rotation.x * 0.65 + 0.32 * call - 0.15 * aged + (p.gaze || 0),
       (1 - run) * (0.207 * sin(t * 0.69) + 0.085 * sin(t * 1.2)) -
         0.09 * sin(stride) * drive -
-        0.38 * slide,
+        0.38 * slide + (p.look || 0),
       0.058 * sin(t * 1.43),
     )
-    tail.rotation.x = 1.92 + 0.21 * sin(2.2 * t) + drive * 0.31 * sin(2 * stride) - fly * 0.43
+    tail.rotation.x = 1.92 + 0.21 * sin(2.2 * t) + drive * 0.31 * sin(2 * stride) - fly * 0.43 - 0.36 * sit
     tail.rotation.z = -0.53 - 0.42 * sin(t * 2.1) - run * 0.22 * sin(stride)
     const blink = 1 - 0.94 * Math.pow(Math.max(0, cos(t * 1.76)), 350)
     for (let i = 0; i < 2; i++) {
@@ -438,7 +482,7 @@ export function traveler(scene, u) {
           0.049 * sin(t * 3.6 + i) +
           drive * 0.22 * cos(2 * stride - 0.45) +
           fly * 0.27 +
-          0.24 * twitch,
+          0.24 * twitch + 0.46 * aged,
         s * 0.28,
         -s * (0.226 + sin(t * 2.71 + i) * 0.05 + 0.31 * fly + 0.17 * twitch - 0.19 * call),
       )
@@ -470,7 +514,14 @@ export function traveler(scene, u) {
       knee.rotation.x = mix(-2 * flex, -(0.78 + 0.33 * s), air)
       foot.rotation.x =
         -(limb.rotation.x + knee.rotation.x) * 0.82 - 0.64 * swing - 0.42 * air + 0.12 * slide
+      if (sit) {
+        limb.rotation.x = mix(limb.rotation.x, 1.63, sit)
+        knee.rotation.x = mix(knee.rotation.x, -0.65, sit)
+        foot.rotation.x = mix(foot.rotation.x, -0.51, sit)
+        arm.rotation.x = mix(arm.rotation.x, 0.46, sit)
+      }
     }
+    body.position.y -= 0.16 * sit
     for (let i = 0; i < clothAttr.count; i++) {
       const v = 1 - ((i / 57) | 0) / 18,
         a = ((i % 57) / 56) * TAU
@@ -491,14 +542,19 @@ export function traveler(scene, u) {
     cape.geometry.computeVertexNormals()
     joinSeam(cape.geometry, 56, 18)
     fan(t, fly, p.lean || 0, p.power, p.beat)
-    flow(t, dt, run, yaw, fly, slide)
+    flow(t, dt, run, yaw, fly, slide, root.scale.x)
   }
-  return { root, animate }
+  return { root, animate, visible }
 }
 
 // Fan of individually hinged, foil-edged sail feathers.
-function glider(parent, u, m) {
+function glider(parent, u, costume) {
   const wings = []
+  const colors = {
+    tide: 'vec3(.024,.185,.267),vec3(.08,.787,.775)',
+    coral: 'vec3(.29,.046,.15),vec3(.985,.37,.26)',
+    amber: 'vec3(.32,.11,.09),vec3(1.,.66,.12)',
+  }
   const feather = paint(u, 0xffffff, {
     double: true,
     rim: 0.67,
@@ -507,7 +563,7 @@ function glider(parent, u, m) {
     detail: `
     vec2 p=vUv;
     float edge=abs(p.x-.5);
-    col=mix(vec3(.024,.185,.267),vec3(.08,.787,.775),smoothstep(.06,.78,p.y));
+    col=mix(${colors[costume]},smoothstep(.06,.78,p.y));
     col=mix(col,vec3(.91,.99,.8),smoothstep(.61,.95,p.y)*.96);
     float tip=smoothstep(.856,.877,p.y+.09*edge);
     float chine=1.-smoothstep(.007,.036,abs(p.x-.48));

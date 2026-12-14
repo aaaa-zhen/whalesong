@@ -1,0 +1,208 @@
+#veil {
+  position: fixed;
+  inset: 0;
+  background: #100f1d;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 7;
+}
+.counter,
+.progress,
+#cinema,
+#next,
+#roam,
+#result {
+  display: none!important;
+}
+#folio {
+  position: absolute;
+  top: calc(24px + env(safe-area-inset-top));
+  left: calc(24px + env(safe-area-inset-left));
+  font: 500 13px/1.4 var(--serif);
+  letter-spacing: .22em;
+  color: #fff8dd;
+  text-shadow: 0 1px 6px #1b112e;
+}
+#map-list {
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 6px;
+}
+#map-list button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px;
+  min-height: 43px;
+  justify-content: start;
+  line-height: 1.4;
+}
+#map-list button b {
+  display: block;
+  font: 12px var(--roman);
+  letter-spacing: .08em;
+  color: #ffe1ab;
+  min-width: 28px;
+}
+#map-list button strong {
+  font: 500 15px var(--serif);
+  letter-spacing: .06em;
+}
+#map-list button.here {
+  border-color: #ffdfa290;
+  background: #a8764940;
+}
+#map-list button:nth-child(n+7) {
+  --tone: #95eddd;
+  background-image: linear-gradient(125deg,#72dace1a,transparent);
+}
+#atlas .map-sheet {
+  max-height: 88dvh;
+  padding: 26px min(5vw,29px) 16px;
+}
+#atlas .map-sheet h2 {
+  font-size: 23px;
+  margin: 5px 0 15px;
+}
+#atlas .map-sheet p {
+  margin-top: 12px;
+  line-height: 1.7;
+}
+#ending {
+  background: #0a0c15;
+  transition: opacity 2s;
+}
+#ending .after {
+  top: 50%;
+  transform: translate(-50%,-50%);
+}
+#again {
+  margin: 32px auto 0;
+  letter-spacing: .22em;
+}
+body.silent #hud,
+body.silent #tools {
+  opacity: 0;
+  pointer-events: none;
+}
+body.silent #hud button,
+body.silent #tools button {
+  pointer-events: none!important;
+}
+body[data-scene=play] #hud .hint {
+  padding: .55em 2em;
+  max-width: 65vw;
+  line-height: 1.6;
+  letter-spacing: .09em;
+  font-family: var(--serif);
+}
+#hud .chapter p {
+  letter-spacing: .1em;
+}
+body[data-chapter="1"] #world,
+body[data-chapter="12"] #world {
+  filter: saturate(.44) brightness(1.12);
+}
+body[data-chapter="10"] #world {
+  filter: saturate(.56);
+}
+#world {
+  transition: filter 1.8s;
+}
+#hud .chapter {
+  transition: opacity .7s;
+}
+body[data-chapter="10"] #folio,
+body[data-chapter="12"] #folio {
+  display: none;
+}
+@media (max-height:510px) {
+  #atlas .map-sheet {
+    width: min(740px,94vw);
+    padding-top: 15px;
+  }
+  #atlas #map-list {
+    grid-template-columns: repeat(3,1fr);
+  }
+  #atlas .map-sheet h2 {
+    margin: 0 0 5px;
+  }
+  #atlas .smalltitle {
+    display: none;
+  }
+  #atlas #map-list button {
+    min-height: 37px;
+    padding: 6px;
+  }
+  #hud .chapter {
+    top: 12%;
+  }
+  #folio {
+    top: 14px;
+  }
+}
+@media (max-width:530px) {
+  #map-list button {
+    gap: 3px;
+    padding: 7px 4px;
+  }
+  #map-list button strong {
+    font-size: 13px;
+  }
+  #map-list button b {
+    min-width: 23px;
+    font-size: 10px;
+  }
+  body[data-scene=play] #hud .hint {
+    bottom: 24%;
+    max-width: 90vw;
+    padding-inline: 1em;
+  }
+  #folio {
+    left: 14px;
+  }
+}
+#folio,
+#pad,
+#tools,
+#stick,
+.center,
+.jump {
+  transition: opacity 1.2s;
+}
+body.quiet #folio,
+body.quiet #hud #pad .center,
+body.quiet #hud #pad .jump,
+body.quiet #stick:not(.down) {
+  opacity: 0;
+  pointer-events: none!important;
+}
+body.quiet #tools,
+body.quiet #pad .sing {
+  opacity: .41;
+}
+body.quiet #tools:hover {
+  opacity: 1;
+}
+body.ended #ending {
+  transition: none;
+  opacity: 1;
+  visibility: visible;
+}
+body.ended .after {
+  animation: arrive 2.4s ease both;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+body[data-chapter='1'] #pad .jump,
+body[data-chapter='9'] #pad .jump,
+body[data-chapter='10'] #pad .jump,
+body[data-chapter='11'] #pad .jump,
+body[data-chapter='12'] #pad .jump {
+  visibility: hidden;
+}

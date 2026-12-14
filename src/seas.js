@@ -189,8 +189,9 @@ export function seas(scene, camera, renderer, u) {
     if (!biomes[level]) {
       const zone = group(root)
       const cliffs = coast(zone, u, level)
-      const guide = signs(zone, u, level)
-      biomes[level] = { root: zone, cliffs, guide }
+      const props=group(zone)
+      const guide = signs(props, u, level)
+      biomes[level] = { root: zone, cliffs, guide, props }
     }
     active = biomes[level]
     active.root.visible = true
@@ -199,7 +200,8 @@ export function seas(scene, camera, renderer, u) {
   function update(dt, t, hero, v, finale) {
     lake.update(hero, t)
     active.cliffs(dt, t, hero, v, finale)
-    active.guide(dt, t, hero, v, finale)
+    active.props.visible=!!v
+    if(v) active.guide(dt, t, hero, v, finale)
   }
   return { show, update, reflect: (tier) => lake.reflect(tier) }
 }
