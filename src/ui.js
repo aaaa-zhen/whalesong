@@ -5,8 +5,8 @@ import { available, chapters, countFor, firstUnfinished } from './tide-map.js'
 export const get = (selector) => document.querySelector(selector)
 const doc = document.documentElement,
   body = document.body
-const touchScreen = matchMedia('(pointer:coarse),(max-width:720px)')
-export const touch = () => touchScreen.matches
+export const touchScreen = matchMedia('(pointer:coarse),(max-width:720px)')
+const touch = () => touchScreen.matches
 function setIcon(id, icon, label, key = '') {
   const el = get(id)
   el.querySelector('use').setAttribute('href', '#i-' + icon)

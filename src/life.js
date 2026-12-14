@@ -5,7 +5,7 @@ import { traveler } from './traveler.js'
 import { Sound } from './audio.js'
 import { Input } from './input.js'
 import { Follow, Motion } from './motion.js'
-import { fullscreen, get, retrieve, store, touch, UI } from './ui.js'
+import { fullscreen, get, retrieve, store, touchScreen, UI } from './ui.js'
 import { clamp, cos, damp, dist, mix, sin, smooth, turn, vec } from './math.js'
 import { lightRig, shadowPass } from './light.js'
 import { lens } from './lens.js'
@@ -114,7 +114,6 @@ function createGame() {
     renderer.setSize(innerWidth, innerHeight, false)
     u.uViewport.value.set(canvas.width, canvas.height)
     glass.resize(canvas.width, canvas.height, tier < 2 ? 4 : 0)
-    if (ui.clean && touch()) ui.toggleHUD()
     if (ui.menuOpen || ui.mapOpen) draw()
   }
   const names = [
@@ -194,6 +193,7 @@ function createGame() {
   const film = () => n === 12 && p > 0
   const sitting = () => n === 6 && p === 3 || n === 7 && p === 4 || n === 10 && p === 1 || film()
   const canJump = () => n >= 1 && n <= 8 && !sitting() && !(n === 8 && p === 2)
+  const flightHint = () => touchScreen.matches ? '长按羽翼，左侧上滑前进' : '按住空格和 W，飞向风塔'
   const goal = () => !n ? null : n < 4 ? towers[n - 1] : v ? v.target : stops[n][p]
   const hint = (line, duration = 2.5) => {
     notice = line
@@ -220,18 +220,21 @@ function createGame() {
     get('#tide-entry use').setAttribute('href', '#i-map')
   }
   title()
+  function showObjective() {
+    const objective = get('.goal')
+    if (n) {
+      const chapter = document.createElement('span')
+      chapter.textContent = number[n] + '　' + names[n]
+      objective.replaceChildren(chapter, guidance(true) || prompts[n])
+    } else objective.textContent = '靠近光点再鸣唱。用罗盘找回方向。'
+  }
   const menu = (on) => {
     input.clear()
     ui.dialog(on)
     sound.pause(on)
     if (on) {
       checkpoint()
-      const objective = get('.goal')
-      if (n) {
-        const chapter = document.createElement('span')
-        chapter.textContent = number[n] + '　' + names[n]
-        objective.replaceChildren(chapter, guidance(true) || prompts[n])
-      } else objective.textContent = '靠近光点再鸣唱。用罗盘找回方向。'
+      showObjective()
       get('#restart').textContent = '重走本章'
       for (const label of document.querySelectorAll('.flight-label')) {
         label.textContent = !n || player.canSoar ? '跳跃 · 飞行' : '跳跃 · 滑翔'
@@ -290,7 +293,8 @@ function createGame() {
     p = clamp(load?.p | 0, 0, total[n])
     if (n === 8) p = Math.min(1, p)
     if (n === 12) p = 0
-    veil.style.opacity = '0'
+    // Cover the previous frame until the new chapter begins fading in.
+    veil.style.opacity = '1'
     document.body.classList.remove('silent')
     document.body.dataset.chapter = n
     biome = n === 5 ? 1 : n === 11 ? 2 : n >= 4 && n <= 10 ? 0 : -1
@@ -358,9 +362,7 @@ function createGame() {
     get('#folio').textContent = number[n] + '　' + names[n]
     get('#number').textContent = number[n]
     ui.area.textContent = names[n]
-    get('#intent').textContent = n === 1
-      ? touch() ? '长按羽翼，左侧上滑前进' : '按住空格和 W，飞向风塔'
-      : prompts[n]
+    get('#intent').textContent = n === 1 ? flightHint() : prompts[n]
     ui.areaUntil = state.t + 3.55
     ui.chapter.classList.add('show')
     get('.center').setAttribute('aria-label', '朝向前路')
@@ -560,7 +562,7 @@ function createGame() {
     return false
   }
   function guidance(always = false) {
-    const mobile = touch()
+    const mobile = touchScreen.matches
     const voice = mobile ? '轻点星芒' : '按 E', fly = mobile ? '长按羽翼' : '长按空格'
     const q = goal(), near = q && dist(q, pos) <= reach[n]
     if (transition) return always ? '即将进入「' + names[n + 1] + '」' : ''
@@ -782,7 +784,6 @@ function createGame() {
         veil.style.opacity = f
         if (f >= 1) {
           start(n + 1)
-          veil.style.opacity = 1
           return
         }
       } else if (!film()) veil.style.opacity = 1 - smooth(0, 1.16, age)
@@ -886,6 +887,13 @@ function createGame() {
     requestAnimationFrame(tick)
   }
   addEventListener('resize', resize)
+  // WebKit can dispatch resize before updating a cached media query.
+  // React to the actual change so touch controls are never stranded off.
+  touchScreen.addEventListener('change', () => {
+    if (ui.clean && touchScreen.matches) ui.toggleHUD()
+    if (n === 1) get('#intent').textContent = flightHint()
+    if (ui.menuOpen) showObjective()
+  })
   addEventListener('pagehide', checkpoint)
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault()

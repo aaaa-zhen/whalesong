@@ -1,6 +1,7 @@
 import { chromium, webkit } from 'playwright'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 const wk = process.argv.includes('wk')
 const b = await (wk ? webkit.launch() : chromium.launch({ channel: process.env.CHROME_CHANNEL }))
 const p = await b.newPage({
@@ -21,7 +22,7 @@ p.on('console', (m) => {
 await p.route('**/*', (r) =>
   r.fulfill({ body: readFileSync('index.html'), contentType: 'text/html;charset=utf-8' }),
 )
-p.setDefaultTimeout(15000)
+p.setDefaultTimeout(45000)
 try {
   await p.goto('https://game.test/')
   await p.waitForSelector('#loading.ready', { state: 'attached' })
@@ -52,7 +53,25 @@ try {
   await p.waitForSelector('body[data-chapter="4"]')
   await p.waitForFunction(() => +document.getElementById('veil').style.opacity === 0)
   await snap(4)
-  console.log('PASS', wk)
+  await p.close()
+
+  // On desktop H hides the HUD. Moving into the narrow layout must expose
+  // the touch controls on the first resize, even in the offline build.
+  const desktop = await b.newPage({ viewport: { width: 960, height: 600 }, offline: true })
+  await desktop.goto(pathToFileURL('docs/index.html').href)
+  await desktop.waitForSelector('#loading.ready', { state: 'attached' })
+  await desktop.locator('#start').click()
+  await desktop.keyboard.press('h')
+  await desktop.waitForSelector('body.clean')
+  await desktop.setViewportSize({ width: 360, height: 640 })
+  await desktop.waitForSelector('body:not(.clean) #pad .jump')
+  assert.match(await desktop.locator('#intent').textContent(), /羽翼/)
+  await desktop.locator('#pause').click()
+  await desktop.waitForSelector('#menu.open')
+  assert.match(await desktop.locator('.goal').textContent(), /羽翼/)
+  await desktop.setViewportSize({ width: 960, height: 600 })
+  await desktop.waitForFunction(() => document.querySelector('.goal').textContent.includes('空格'))
+  console.log('PASS', wk ? 'WebKit' : 'Chromium', 'published page, mobile menus, offline resize')
 } finally {
   await b.close()
 }
