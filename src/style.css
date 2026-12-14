@@ -794,8 +794,8 @@ input[type='checkbox'] {
   opacity: 0;
   visibility: hidden;
   transition:
-    opacity 0.49s,
-    visibility 0.49s;
+    opacity 0.24s,
+    visibility 0.24s;
 }
 #loading p {
   text-align: center;

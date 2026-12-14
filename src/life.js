@@ -148,7 +148,8 @@ function createGame() {
     '',
   ]
   const ocean = seas(scene, camera, renderer, u), land = player.blocks
-  const family = companions(scene, u), home = homestead(scene, u)
+  const family = companions(scene, u)
+  let home
   const veil = get('#veil'), spark = flare(scene, 0, 0, 0, 4, 4, 0xffdb93, 1, .8)
   const sunbeam = flare(scene, 0, 0, 0, 8, 8, 0xffdca9, 1, .7)
   const count = 680, particles = new Float32Array(count * 3)
@@ -302,6 +303,7 @@ function createGame() {
     winds.visible = n <= 3
     setOverSea(!desert.visible)
     const blocks = ocean.show(biome)
+    if (n >= 6 && n <= 11) home ??= homestead(scene, u)
     player.blocks = n <= 3
       ? land
       : n === 4 || n === 5
@@ -831,7 +833,7 @@ function createGame() {
     pods.calf.root.visible = pods.distant.root.visible = [0, 4, 5].includes(n)
     if (pods.whale.root.visible && !guide) pods.update(dt, t, pos, state.day, play ? 0 : 1, 0, narrow)
     spark.visible = sunbeam.visible = false
-    home(n, p, s, t, transition ? null : goal(), dt)
+    home?.(n, p, s, t, transition ? null : goal(), dt)
     family.update(dt, t, player, n, p, s)
     if (play) direct(dt, t, narrow)
     const quiet = sitting() && s > 2.3 || n === 8 && p === 2 || n === 11
@@ -929,18 +931,23 @@ function createGame() {
   })
   resize()
   tick(last)
-  if (!document.hidden) sound.start()
+  const startAudio = () => {
+    if (!ui.menuOpen && !ui.mapOpen && !contextLost && !document.hidden) sound.start()
+  }
   // On touch devices the first pointerdown may precede user activation.
   // Retry on the gesture that Safari accepts or after an interruption.
   const unlock = (event) => {
     if (event.target?.closest?.('#mute')) return
-    if (!ui.menuOpen && !ui.mapOpen && !contextLost && !document.hidden) sound.unlock()
+    startAudio()
   }
   for (const event of ['pointerup', 'touchend', 'click', 'keydown']) {
     addEventListener(event, unlock, { passive: true })
   }
   requestAnimationFrame(() => {
-    if (!contextLost) loading.classList.add('ready')
+    if (contextLost) return
+    loading.classList.add('ready')
+    // Present the title before opening the audio device and building the reverb.
+    requestAnimationFrame(startAudio)
   })
 }
 get('#retry').addEventListener('click', () => location.reload())

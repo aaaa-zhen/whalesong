@@ -22,20 +22,17 @@ const slopeX = new Float32Array(nx * nz),
   slopeZ = new Float32Array(nx * nz)
 const hill = (t) => Math.exp(-t * t)
 const wave = (t) => 1 - Math.sqrt(1.03 - cos(t)) * 0.96
-function elevation(x, z) {
+function elevation(x, z, i, j, peaks) {
   const dx = x + 7 * sin(z * 0.032) - 8 * cos(x * 0.023 + z * 0.029)
   const dz = z + 9 * sin(x * 0.046 + z * 0.012) + 7 * cos(z * 0.043 - x * 0.026)
   const large = 9.4 * wave(0.066 * dz - 0.025 * dx) + 7.3 * wave(dx * 0.057 + dz * 0.03)
   const slope = 4.3 * sin(0.036 * dx + 0.017 * z) + 4.1 * cos(dz * 0.047 - 0.031 * x)
   const drift = 0.84 * wave(0.154 * dz - 0.063 * dx) + 0.76 * sin(x * 0.13 + z * 0.061)
   let h = large + slope + drift
-  h += 11 * hill((z + 210) / 41) * hill((x + 44) / 86)
-  h += 12 * hill((z + 338) / 44) * hill((x + 119) / 53)
-  h += 23 * hill((z + 523) / 66) * hill((x - 65) / 83)
-  h += 15 * hill((z + 452) / 38) * hill((x - 117) / 58)
-  h += 18 * hill((z + 701) / 47) * hill((x - 30) / 58)
-  h += 20 * hill((z + 105) / 23) * hill((x - 8) / 21)
-  const start = Math.max(0, 1 - smooth(52, 118, Math.hypot(x * 1.17, z * 0.95)))
+  for (const peak of peaks) h += peak.z[j] * peak.x[i]
+  const start = Math.abs(z * 0.95) < 118 && Math.abs(x * 1.17) < 118
+    ? 1 - smooth(52, 118, Math.hypot(x * 1.17, z * 0.95))
+    : 0
   if (start > 0) {
     const ridge = z + 1.6 + sin(x * 0.096) * 2.9 + 0.018 * x * x
     const near = 14.8 * hill(ridge / 18.5) * hill(x / 64) + 0.008 * x + 0.053 * sin(x * 0.75 + z * 0.44)
@@ -68,20 +65,36 @@ function elevation(x, z) {
   return h + basin * (17 + 13 * sin(x * 0.031 + z * 0.01))
 }
 function precompute() {
+  // Each peak is the product of two profiles. Sample them once per row
+  // and column instead of evaluating twelve exponentials at every vertex.
+  const peaks = [
+    [11, -44, -210, 86, 41],
+    [12, -119, -338, 53, 44],
+    [23, 65, -523, 83, 66],
+    [15, 117, -452, 58, 38],
+    [18, 30, -701, 58, 47],
+    [20, 8, -105, 21, 23],
+  ].map(([gain, x, z, width, depth]) => ({
+    x: Float64Array.from({ length: nx }, (_, i) => hill((ox + i * step - x) / width)),
+    z: Float64Array.from({ length: nz }, (_, j) => gain * hill((oz + j * step - z) / depth)),
+  }))
   for (let j = 0, k = 0; j < nz; j++)
     for (let i = 0; i < nx; i++, k++) {
-      heights[k] = elevation(ox + i * step, oz + j * step)
+      heights[k] = elevation(ox + i * step, oz + j * step, i, j, peaks)
     }
-  // Propagate the shadow of every crest along parallel rays.
-  const skyline = new Float32Array(nx * nz)
-  for (let j = 0, k = 0; j < nz; j++)
+  // Each shadow ray reads one column ahead, two rows back. Reuse that
+  // row as we advance instead of keeping a second copy of the whole map.
+  const skyline = new Float32Array(2 * nx)
+  for (let j = 0, k = 0; j < nz; j++) {
+    const row = (j % 2) * nx
     for (let i = 0; i < nx; i++, k++) {
       slopeX[k] = ((heights[k + 1] ?? 0) - (heights[k - 1] ?? 0)) / (2 * step)
       slopeZ[k] = ((heights[k + nx] ?? 0) - (heights[k - nx] ?? 0)) / (2 * step)
-      const ray = j > 1 && i < nx - 1 ? skyline[k - 2 * nx + 1] - step * 0.64 : -100
-      skyline[k] = Math.max(heights[k], ray)
+      const ray = j > 1 && i < nx - 1 ? skyline[row + i + 1] - step * 0.64 : -100
+      skyline[row + i] = Math.max(heights[k], ray)
       along[k] = Math.max(0, ray - heights[k])
     }
+  }
 }
 precompute()
 function valueAt(data, x, z) {

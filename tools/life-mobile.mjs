@@ -1,4 +1,5 @@
 import { chromium, webkit } from 'playwright'
+import { quietAudio } from './test-audio.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -9,6 +10,7 @@ const p = await b.newPage({
   isMobile: true,
   hasTouch: true,
 })
+await p.addInitScript(quietAudio)
 p.on('pageerror', (e) => {
   process.exitCode = 1
   console.error(e.stack)
@@ -19,9 +21,16 @@ p.on('console', (m) => {
     console.error(m.text().slice(0, 550))
   }
 })
-await p.route('**/*', (r) =>
-  r.fulfill({ body: readFileSync('index.html'), contentType: 'text/html;charset=utf-8' }),
-)
+const page = readFileSync('docs/index.html')
+const unexpected = []
+await p.route('**/*', (r) => {
+  // The title and chapters IV and VI use local instruments.
+  if (r.request().resourceType() !== 'document') {
+    unexpected.push(r.request().url())
+    return r.abort()
+  }
+  return r.fulfill({ body: page, contentType: 'text/html;charset=utf-8' })
+})
 p.setDefaultTimeout(45000)
 try {
   await p.goto('https://game.test/')
@@ -53,12 +62,14 @@ try {
   await p.waitForSelector('body[data-chapter="4"]')
   await p.waitForFunction(() => +document.getElementById('veil').style.opacity === 0)
   await snap(4)
+  assert.deepEqual(unexpected, [])
   await p.close()
 
   // On desktop H hides the HUD. Moving into the narrow layout must expose
   // the touch controls on the first resize, even in the offline build.
   const desktop = await b.newPage({ viewport: { width: 960, height: 600 }, offline: true })
-  await desktop.goto(pathToFileURL('docs/index.html').href)
+  await desktop.addInitScript(quietAudio)
+  await desktop.goto(pathToFileURL('index.html').href)
   await desktop.waitForSelector('#loading.ready', { state: 'attached' })
   await desktop.locator('#start').click()
   await desktop.keyboard.press('h')

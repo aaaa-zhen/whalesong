@@ -10,14 +10,19 @@ http
       res.end(await readFile('qa/version.txt', 'utf8').catch(() => '1'))
       return
     }
-    if (!['/', '/index.html'].includes(url.pathname)) {
+    const music = /^\/media\/(horizon|tide|flight)\.mp3$/.test(url.pathname)
+    if (!music && !['/', '/index.html'].includes(url.pathname)) {
       res.writeHead(404).end()
       return
     }
     try {
-      const page = await readFile('docs/index.html')
+      const page = await readFile(music ? 'docs' + url.pathname : 'docs/index.html')
       res
-        .writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+        .writeHead(200, {
+          'Content-Type': music ? 'audio/mpeg' : 'text/html; charset=utf-8',
+          'Content-Length': page.length,
+          'Cache-Control': music ? 'public, max-age=3600' : 'no-store',
+        })
         .end(page)
     } catch (err) {
       console.error(err)

@@ -1,7 +1,9 @@
 import { webkit } from 'playwright'
+import { quietAudio } from './test-audio.mjs'
 import fs from 'node:fs'
 const b = await webkit.launch()
 const p = await b.newPage({ hasTouch: true, isMobile: true, viewport: { width: 852, height: 393 } })
+await p.addInitScript(quietAudio)
 p.on('pageerror', (e) => {
   process.exitCode = 1
   console.error(e.stack)

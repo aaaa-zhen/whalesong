@@ -1,6 +1,8 @@
 # 沙海鲸歌 · 一生
 
-**[开始十二章旅程](https://aaaa-zhen.github.io/whalesong/)**　也可以用支持 WebGL 2 的浏览器打开 `docs/index.html` 离线游玩。进度在本机保存，「拾忆」可直接选章。
+**[开始十二章旅程](https://aaaa-zhen.github.io/whalesong/)**　使用支持 WebGL 2 的浏览器。进度在本机保存，「拾忆」可直接选章。
+
+打开网页就能进入标题画面。开启音乐并进入沙海后，游戏才会在后台下载三条配乐录音。等待期间由浏览器实时演奏，断网也能继续玩。
 
 第一章就能起飞。电脑上按住空格和 W，手机上用右手长按羽翼，左手在屏幕左侧向上滑动。只按羽翼或空格可以原地升空。靠近风塔时按 E 或轻点星芒鸣唱。
 
@@ -15,9 +17,11 @@
 
 ## 本地构建与测试
 
-- 用 Node.js、Deno 2（含 bundle）、curl 和 tar 运行 `npm run build`。初次构建会下载并校验锁定版本的 Three.js，构建结果包含配乐，可单文件运行。
-- `npm start` 提供最近一次构建的页面，修改源码后需重新构建。
+- 用 Node.js、Deno 2（含 bundle）、curl 和 tar 运行 `npm run build`。初次构建会下载并校验锁定版本的 Three.js。
+- `docs/index.html` 是 GitHub Pages 网页版，配乐录音放在 `docs/media/`。`npm start` 提供最近一次构建的网页版，修改源码后需重新构建。
+- 根目录的 `index.html` 是带完整配乐的单文件离线版，构建后直接用浏览器打开即可。单独打开 `docs/index.html` 也能玩，音乐由浏览器合成。
 - 依次运行 `npm ci`、`npx playwright install webkit chromium` 和 `npm test`。测试用独立页面加速跑通十二章，检查键盘、双指触控、飞越石桥、鲸鱼转向、镜头与读档，再用成品页面验证暂停、继续和选章。
+- `npm run test:site` 检查网页体积、弱网下的音乐衔接和横竖屏布局。`npm run test:mobile` 还会用双指触控通过前三章。
 
 下面保留六关原版的历史介绍。原版链接、构建流程和测试命令仅供参考。
 

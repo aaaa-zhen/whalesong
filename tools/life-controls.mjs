@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
+import { quietAudio } from './test-audio.mjs'
 
 const wk = process.argv.includes('wk')
 const browser = await (wk ? webkit.launch() : chromium.launch({ channel: process.env.CHROME_CHANNEL }))
@@ -12,6 +13,7 @@ const page = await browser.newPage({
   hasTouch: true,
   isMobile: true,
 })
+await page.addInitScript(quietAudio)
 page.on('pageerror', (e) => errors.push(e.stack))
 page.on('console', (m) => {
   if (m.type() === 'error') errors.push(m.text().slice(0, 512))

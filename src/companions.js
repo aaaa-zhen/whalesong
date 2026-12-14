@@ -6,11 +6,9 @@ import { traveler } from './traveler.js'
 // the traveler, so turning round doesn't instantly swap two people in space.
 export function companions(scene, u) {
   function actor(costume, size) {
-    const model = traveler(scene, u, costume)
-    model.root.scale.setScalar(size)
-    model.visible(false)
     return {
-      model,
+      costume,
+      model: null,
       size,
       pos: vec(),
       yaw: 0,
@@ -34,6 +32,10 @@ export function companions(scene, u) {
   const launch = vec()
   let previous = -1, prevPhase = -1, heading = 0, since = 0
 
+  function show(a, visible) {
+    if (visible) a.model ??= traveler(scene, u, a.costume)
+    a.model?.visible(visible)
+  }
   function reset(a, yaw) {
     a.yaw = yaw
     a.speed =
@@ -88,16 +90,16 @@ export function companions(scene, u) {
     const takingOff = chapter === 8 && phase >= 2 && (entered || prevPhase < 2)
     previous = chapter
     prevPhase = phase
-    partner.model.visible(adult)
-    cub.model.visible(young)
+    show(partner, adult)
+    show(cub, young)
     if (!adult && !young) return
 
     const p = hero.pos
     if (entered) {
       since = 0
       heading = hero.yaw
-      reset(partner, heading)
-      reset(cub, heading)
+      if (adult) reset(partner, heading)
+      if (young) reset(cub, heading)
       if (newborn) cub.pos.set(0, height(0, 0), 0)
     }
     since += dt

@@ -18,7 +18,7 @@ async function download(url) {
   // because we can perform the score locally until each layer arrives.
   for (let attempt = 0; ; attempt++) {
     try {
-      const response = await fetch(url)
+      const response = await fetch(url, { priority: 'low' })
       if (!response.ok) throw new Error('HTTP ' + response.status)
       const bytes = await response.arrayBuffer()
       if (!bytes.byteLength) throw new Error('Empty audio response')
@@ -60,7 +60,7 @@ export class Sound {
     this.files = score.hasAttribute('data-files') ? JSON.parse(score.textContent) : null
     if (this.files) {
       addEventListener('online', () => {
-        if (this.enabled && this.ctx) this.loading = this.load()
+        this.loading = null
       })
     }
   }
@@ -148,7 +148,7 @@ export class Sound {
     }
     change(master, 0.84, c.currentTime, 0.4)
     if (this.sea >= 0) this.region(this.sea)
-    this.loading = this.load()
+    if (!this.files) this.loading = this.load()
   }
   region(i) {
     this.sea = i
@@ -183,7 +183,8 @@ export class Sound {
     this.decoding ??= new Set()
     await Promise.all(
       instruments.map(async (k, i) => {
-        if (this.decoding.has(k) || this.tracks[i] || (k === 'sunrise' && this.codaBuffer)) return
+        if (!data[k] || this.decoding.has(k) || this.tracks[i] || (k === 'sunrise' && this.codaBuffer))
+          return
         this.decoding.add(k)
         try {
           let bytes
@@ -431,6 +432,19 @@ export class Sound {
   update(dt, t, hero, day, near, windPan, playing) {
     const c = this.ctx
     if (!c || this.suspended || !this.enabled || c.state !== 'running') return
+    // On Pages the local arrangement plays immediately. Only request the
+    // recorded parts once the player enters a chapter that uses them.
+    if (
+      this.files &&
+      !this.loading &&
+      playing &&
+      this.sea < 0 &&
+      this.music > 0 &&
+      location.protocol !== 'file:' &&
+      navigator.onLine !== false
+    ) {
+      this.loading = this.load()
+    }
     const now = c.currentTime
     if (hero.glide > 0.32 && !this.open) this.effect('glide', hero)
     this.open = hero.glide > 0.32

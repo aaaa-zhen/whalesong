@@ -23,36 +23,50 @@ if (!existsSync('qa/three/build/three.module.js')) {
   ])
 }
 write('qa/import.json', JSON.stringify({ imports: { three: './three/build/three.module.js' } }))
-run('deno', [
-  'bundle',
-  '--no-config',
-  '--no-lock',
-  '--no-npm',
-  '--no-remote',
-  '--import-map',
-  'qa/import.json',
-  '--platform',
-  'browser',
-  '--minify',
-  '--format',
-  'iife',
-  '-o',
-  'qa/life.js',
-  'src/life.js',
-], { stdio: 'inherit' })
-let html = str('src/shell.html').replace(
-  '/* STYLE */',
-  () => str('src/style.css') + '\n' + str('src/life.css'),
-).replace('/* BUNDLE */', () => str('qa/life.js').replace(/<\/script/gi, '<\\/script')).replace(
-  '<meta charset="utf-8">',
-  (m) => m + '\n<!--\n' + str('qa/three/LICENSE') + '\n-->',
+run(
+  'deno',
+  [
+    'bundle',
+    '--no-config',
+    '--no-lock',
+    '--no-npm',
+    '--no-remote',
+    '--import-map',
+    'qa/import.json',
+    '--platform',
+    'browser',
+    '--minify',
+    '--format',
+    'iife',
+    '-o',
+    'qa/life.js',
+    'src/life.js',
+  ],
+  { stdio: 'inherit' },
 )
-let score = {}
-for (const key of ['horizon', 'tide', 'flight', 'sunrise']) {
-  score[key] = read('docs/media/' + key + '.mp3').toString('base64')
+const html = str('src/shell.html')
+  .replace('/* STYLE */', () => str('src/style.css') + '\n' + str('src/life.css'))
+  .replace('/* BUNDLE */', () => str('qa/life.js').replace(/<\/script/gi, '<\\/script'))
+  .replace('<meta charset="utf-8">', (m) => m + '\n<!--\n' + str('qa/three/LICENSE') + '\n-->')
+// Pages can start before the music arrives. Keep the local build portable,
+// with the same three looping stems embedded for offline playback.
+const files = {},
+  embedded = {}
+for (const key of ['horizon', 'tide', 'flight']) {
+  const path = 'media/' + key + '.mp3'
+  const bytes = read('docs/' + path)
+  const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12)
+  files[key] = './' + path + '?v=' + hash
+  embedded[key] = bytes.toString('base64')
 }
-html = html.replace(
-  '<!-- SCORE -->',
-  () => '<script type="application/json" id="score">' + JSON.stringify(score) + '</script>',
-)
-for (const file of ['index.html', 'docs/index.html']) write(file, html)
+for (const [path, score] of [
+  ['docs/index.html', files],
+  ['index.html', embedded],
+]) {
+  const mode = score === files ? ' data-files' : ''
+  const manifest =
+    '<script type="application/json" id="score"' + mode + '>' + JSON.stringify(score) + '</script>'
+  const page = html.replace('<!-- SCORE -->', () => manifest)
+  write(path, page)
+  console.log(path, Buffer.byteLength(page), 'bytes')
+}
